@@ -98,7 +98,7 @@ pub struct FormatSettings {
     pub false_text: String,
     /// Pattern of dates, see [`crate::engine::format::date`].
     pub date_format: String,
-    /// Minutes added to UTC when a date is printed (-1080 to 1080).
+    /// Minutes added to UTC when a date is printed (-720 to 840).
     pub utc_offset_minutes: i32,
     /// Fractional digits of numbers (0 to 10).
     pub number_decimals: usize,
@@ -214,12 +214,34 @@ fn clamp_usize(value: Option<i64>, default: usize, min: usize, max: usize) -> us
         .map_or(default, |v| v.clamp(min, max))
 }
 
+/// Reads a typed value; a key that is present with the wrong type warns and gives `None`.
+fn typed<T>(
+    source: &dyn ConfigSource,
+    key: &str,
+    read: impl Fn(&dyn ConfigSource, &str) -> Option<T>,
+    expected: &str,
+    warnings: &mut Vec<String>,
+) -> Option<T> {
+    let value = read(source, key);
+    if value.is_none() && source.toml(key).is_some() {
+        warnings.push(format!("{key}: expected {expected}, the default is used"));
+    }
+    value
+}
+
 impl Settings {
     /// Reads the settings; missing or invalid values fall back to the defaults.
     pub fn load(source: &dyn ConfigSource) -> Self {
         let mut s = Self::default();
-        s.general.debug = source.bool("general.debug").unwrap_or(s.general.debug);
-        if let Some(language) = source.string("general.language") {
+        let mut w = Vec::new();
+        let int =
+            |k: &str, w: &mut Vec<String>| typed(source, k, |s, k| s.int(k), "a whole number", w);
+        let string =
+            |k: &str, w: &mut Vec<String>| typed(source, k, |s, k| s.string(k), "a string", w);
+        let boolean =
+            |k: &str, w: &mut Vec<String>| typed(source, k, |s, k| s.bool(k), "true or false", w);
+        s.general.debug = boolean("general.debug", &mut w).unwrap_or(s.general.debug);
+        if let Some(language) = string("general.language", &mut w) {
             let language = language.trim().to_ascii_lowercase();
             if language == "en" || language == "de" {
                 s.general.language = language;
@@ -228,48 +250,61 @@ impl Settings {
                     .push(format!("general.language: unknown language \"{language}\""));
             }
         }
-        s.general.max_depth = clamp_usize(source.int("general.max_depth"), 4, 1, 16);
+        s.general.max_depth = clamp_usize(int("general.max_depth", &mut w), 4, 1, 16);
         s.general.max_output_chars = clamp_usize(
-            source.int("general.max_output_chars"),
+            int("general.max_output_chars", &mut w),
             65_536,
             256,
             1_048_576,
         );
 
-        if let Some(v) = source.string("format.true_text") {
+        if let Some(v) = string("format.true_text", &mut w) {
             s.format.true_text = v;
         }
-        if let Some(v) = source.string("format.false_text") {
+        if let Some(v) = string("format.false_text", &mut w) {
             s.format.false_text = v;
         }
-        if let Some(v) = source.string("format.date_format") {
+        if let Some(v) = string("format.date_format", &mut w) {
             s.format.date_format = v;
         }
-        if let Some(v) = source.int("format.utc_offset_minutes") {
-            s.format.utc_offset_minutes = i32::try_from(v.clamp(-1080, 1080)).unwrap_or(0);
+        if let Some(v) = int("format.utc_offset_minutes", &mut w) {
+            // UTC-12:00 to UTC+14:00 are the offsets that exist.
+            if !(-720..=840).contains(&v) {
+                w.push(format!(
+                    "format.utc_offset_minutes: {v} is outside -720 to 840, it is clamped"
+                ));
+            }
+            s.format.utc_offset_minutes = i32::try_from(v.clamp(-720, 840)).unwrap_or(0);
         }
-        s.format.number_decimals = clamp_usize(source.int("format.number_decimals"), 2, 0, 10);
-        s.format.translate_colors = source
-            .bool("format.translate_colors")
-            .unwrap_or(s.format.translate_colors);
+        s.format.number_decimals = clamp_usize(int("format.number_decimals", &mut w), 2, 0, 10);
+        s.format.translate_colors =
+            boolean("format.translate_colors", &mut w).unwrap_or(s.format.translate_colors);
 
         s.snapshot.refresh_ticks =
-            clamp_usize(source.int("snapshot.refresh_ticks"), 20, 1, 1200) as u64;
+            clamp_usize(int("snapshot.refresh_ticks", &mut w), 20, 1, 1200) as u64;
         if let Some(list) = source
             .toml("snapshot.world_names")
             .and_then(|t| parse_value(&t))
+            .filter(toml::Value::is_array)
         {
             s.snapshot.world_names = string_list(&list);
+        } else if source.toml("snapshot.world_names").is_some() {
+            w.push("snapshot.world_names: expected a list of names".into());
         }
 
         if let Some(list) = source
             .toml("expansions.disabled")
             .and_then(|t| parse_value(&t))
+            .filter(toml::Value::is_array)
         {
-            s.disabled = string_list(&list)
-                .into_iter()
-                .map(|id| id.to_ascii_lowercase())
-                .collect();
+            for id in string_list(&list) {
+                let id = id.to_ascii_lowercase();
+                if !s.disabled.contains(&id) {
+                    s.disabled.push(id);
+                }
+            }
+        } else if source.toml("expansions.disabled").is_some() {
+            w.push("expansions.disabled: expected a list of identifiers".into());
         }
 
         if let Some(text) = source.toml("custom") {
@@ -279,6 +314,8 @@ impl Settings {
                 None => s.warnings.push("custom: not valid TOML".into()),
             }
         }
+        w.append(&mut s.warnings);
+        s.warnings = w;
         s
     }
 
@@ -412,7 +449,7 @@ mod tests {
         );
         assert_eq!(s.general.max_depth, 16);
         assert_eq!(s.general.max_output_chars, 256);
-        assert_eq!(s.format.utc_offset_minutes, 1080);
+        assert_eq!(s.format.utc_offset_minutes, 840);
         assert_eq!(s.format.number_decimals, 10);
         assert_eq!(s.snapshot.refresh_ticks, 1);
         let s = load("[general]\nmax_depth = -3");
@@ -490,5 +527,66 @@ mod tests {
         let s = load("[general]\nmax_depth = 3\nmax_output_chars = 512");
         let options = s.parse_options();
         assert_eq!((options.max_depth, options.max_len), (3, 512));
+    }
+
+    #[test]
+    fn wrong_types_fall_back_to_defaults_with_warnings() {
+        let s = load(
+            r#"
+            [general]
+            debug = "yes"
+            language = 5
+            max_depth = "deep"
+            max_output_chars = 1.5
+            [format]
+            true_text = true
+            utc_offset_minutes = "1"
+            number_decimals = [1]
+            translate_colors = 1
+            [snapshot]
+            refresh_ticks = false
+            world_names = "lobby"
+            [expansions]
+            disabled = 3
+            "#,
+        );
+        let expected = Settings {
+            warnings: s.warnings.clone(),
+            ..Settings::default()
+        };
+        assert_eq!(s, expected);
+        assert_eq!(s.warnings.len(), 11, "{:?}", s.warnings);
+    }
+
+    #[test]
+    fn extreme_numbers_are_clamped_and_offsets_stop_at_the_real_range() {
+        let s = load(
+            "[general]\nmax_depth = 1000000\nmax_output_chars = 9223372036854775807\n\
+             [format]\nutc_offset_minutes = -9223372036854775808\nnumber_decimals = -1\n\
+             [snapshot]\nrefresh_ticks = 9223372036854775807",
+        );
+        assert_eq!(s.general.max_depth, 16);
+        assert_eq!(s.general.max_output_chars, 1_048_576);
+        assert_eq!(s.format.utc_offset_minutes, -720);
+        assert_eq!(s.format.number_decimals, 2);
+        assert_eq!(s.snapshot.refresh_ticks, 1200);
+        assert_eq!(
+            load("[format]\nutc_offset_minutes = 841")
+                .format
+                .utc_offset_minutes,
+            840
+        );
+        assert_eq!(load("[format]\nutc_offset_minutes = 840").warnings.len(), 0);
+    }
+
+    #[test]
+    fn empty_words_unknown_keys_and_duplicate_disabled_entries_are_fine() {
+        let s = load(
+            "[format]\ntrue_text = \"\"\nfalse_text = \"\"\ndate_format = \"\"\nnope = 1\n\
+             [nothing]\nx = 1\n[expansions]\ndisabled = [\"Math\", \"math\", \"\", 5, \"math\"]",
+        );
+        assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+        assert_eq!((s.bool_text(true), s.bool_text(false)), ("", ""));
+        assert_eq!(s.disabled, ["math"]);
     }
 }

@@ -189,6 +189,9 @@ pub struct ServerData {
 #[derive(Default)]
 struct Data {
     players: HashMap<u128, PlayerData>,
+    /// When players left (milliseconds), so a refresh that was reading while they quit does
+    /// not bring them back.
+    departed: HashMap<u128, i64>,
     server: ServerData,
     worlds: Vec<WorldData>,
 }
@@ -231,14 +234,17 @@ impl Snapshot {
         self.read()
             .players
             .values()
-            .find(|p| p.name.eq_ignore_ascii_case(name))
+            .filter(|p| p.name.eq_ignore_ascii_case(name))
+            // An exact match first, then the lowest UUID: the answer never depends on the
+            // order of the map.
+            .min_by_key(|p| (p.name != name, p.id()))
             .cloned()
     }
 
     /// Every online player, sorted by name (ignoring case).
     pub fn players(&self) -> Vec<PlayerData> {
         let mut list: Vec<PlayerData> = self.read().players.values().cloned().collect();
-        list.sort_by_key(|p| p.name.to_ascii_lowercase());
+        list.sort_by_key(|p| (p.name.to_ascii_lowercase(), p.name.clone(), p.id()));
         list
     }
 
@@ -270,7 +276,9 @@ impl Snapshot {
 
     /// Adds or replaces a player.
     pub fn upsert_player(&self, player: PlayerData) {
-        self.write().players.insert(player.id(), player);
+        let mut data = self.write();
+        data.departed.remove(&player.id());
+        data.players.insert(player.id(), player);
     }
 
     /// Changes a player in place; false when it is not in the snapshot.
@@ -286,21 +294,59 @@ impl Snapshot {
 
     /// Removes a player; false when it was not there.
     pub fn remove_player(&self, uuid: Uuid) -> bool {
-        self.write().players.remove(&uuid.to_u128()).is_some()
+        self.remove_player_at(uuid, crate::engine::expansion::now_ms())
+    }
+
+    fn remove_player_at(&self, uuid: Uuid, now_ms: i64) -> bool {
+        let mut data = self.write();
+        let id = uuid.to_u128();
+        data.departed.insert(id, now_ms);
+        // Old marks only matter to a refresh that started before them; one hour is far more
+        // than a refresh takes.
+        if data.departed.len() > 64 {
+            data.departed
+                .retain(|_, at| now_ms.saturating_sub(*at) < 3_600_000);
+        }
+        data.players.remove(&id).is_some()
     }
 
     /// Applies a refresh: players in `live` replace the stored ones; stored players that are
     /// not in `live` are dropped unless they joined at or after `keep_joined_since_ms` (they
-    /// joined while the refresh was reading and are not in its list yet).
+    /// joined while the refresh was reading and are not in its list yet). Players who left at
+    /// or after that moment are not brought back, and what events stored while the refresh
+    /// was reading (language, play times, name) is kept.
     pub fn apply_players(&self, live: Vec<PlayerData>, keep_joined_since_ms: i64) {
         let mut data = self.write();
-        let mut next: HashMap<u128, PlayerData> = live.into_iter().map(|p| (p.id(), p)).collect();
+        let mut next: HashMap<u128, PlayerData> = HashMap::new();
+        for mut fresh in live {
+            let id = fresh.id();
+            if data
+                .departed
+                .get(&id)
+                .is_some_and(|&at| at >= keep_joined_since_ms)
+            {
+                continue;
+            }
+            if let Some(old) = data.players.get(&id) {
+                fresh.locale = old.locale.clone().or(fresh.locale);
+                fresh.first_played = old.first_played.or(fresh.first_played);
+                fresh.last_played = old.last_played.or(fresh.last_played);
+                fresh.joined_at_ms = old.joined_at_ms;
+                if fresh.name.is_empty() {
+                    fresh.name.clone_from(&old.name);
+                    fresh.display_name.clone_from(&old.display_name);
+                }
+            }
+            next.insert(id, fresh);
+        }
         for (id, old) in data.players.drain() {
             if old.joined_at_ms >= keep_joined_since_ms {
                 next.entry(id).or_insert(old);
             }
         }
         data.players = next;
+        data.departed
+            .retain(|_, at| *at >= keep_joined_since_ms.saturating_sub(3_600_000));
     }
 
     /// Replaces the server numbers.
@@ -451,5 +497,54 @@ mod tests {
         p.op_level = 4;
         assert!(p.is_op());
         assert_eq!(p.game_mode_name(), "survival");
+    }
+
+    #[test]
+    fn a_refresh_does_not_bring_back_a_player_who_quit_while_it_read() {
+        let s = Snapshot::new();
+        s.upsert_player(player(1, "a", 10));
+        let live = vec![player(1, "a", 10)];
+        s.remove_player_at(uuid(1), 120);
+        s.apply_players(live, 100);
+        assert!(s.player(uuid(1)).is_none());
+        // A rejoin clears the mark; a refresh that started later sees the player.
+        s.upsert_player(player(1, "a", 130));
+        s.apply_players(vec![player(1, "a", 130)], 125);
+        assert!(s.player(uuid(1)).is_some());
+        // A quit before the refresh started does not matter to it.
+        s.remove_player_at(uuid(1), 50);
+        s.apply_players(vec![player(1, "a", 10)], 100);
+        assert!(s.player(uuid(1)).is_some());
+    }
+
+    #[test]
+    fn a_refresh_keeps_what_events_stored_meanwhile() {
+        let s = Snapshot::new();
+        s.upsert_player(player(1, "a", 10));
+        let mut live = player(1, "a", 10);
+        live.ping = 9;
+        s.set_locale(uuid(1), "de_de");
+        s.update_player(uuid(1), |p| p.first_played = Some(5));
+        s.apply_players(vec![live], 0);
+        let p = s.player(uuid(1)).expect("player");
+        assert_eq!(p.ping, 9);
+        assert_eq!(p.locale.as_deref(), Some("de_de"));
+        assert_eq!(p.first_played, Some(5));
+    }
+
+    #[test]
+    fn names_that_differ_by_case_resolve_the_same_way_every_time() {
+        let s = Snapshot::new();
+        for n in 0..20u128 {
+            s.upsert_player(player(n + 1, if n % 2 == 0 { "Bob" } else { "bob" }, 0));
+        }
+        for _ in 0..20 {
+            assert_eq!(s.player_by_name("bob").map(|p| p.id()), Some(2));
+            assert_eq!(s.player_by_name("BOB").map(|p| p.id()), Some(1));
+            assert_eq!(s.player_by_name("Bob").map(|p| p.id()), Some(1));
+        }
+        let ids: Vec<_> = s.players().iter().map(|p| p.id()).collect();
+        assert_eq!(ids, s.players().iter().map(|p| p.id()).collect::<Vec<_>>());
+        assert_eq!(ids[0], 1);
     }
 }

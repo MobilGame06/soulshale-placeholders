@@ -129,7 +129,18 @@ pub fn number(value: f64, decimals: usize, group: bool) -> String {
 
 /// An integer with `,` between groups of three digits.
 pub fn integer(value: i64, group: bool) -> String {
-    number(value as f64, 0, group).replace("-0", "0")
+    let digits = value.unsigned_abs().to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3 + 1);
+    if value < 0 {
+        out.push('-');
+    }
+    for (i, digit) in digits.chars().enumerate() {
+        if group && i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
 }
 
 /// Removes trailing zeros of the fraction (`1.50` to `1.5`, `2.00` to `2`).
