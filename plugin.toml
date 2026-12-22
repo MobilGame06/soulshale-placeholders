@@ -1,0 +1,10 @@
+id = "soulshale-placeholders"
+name = "SoulshalePlaceholders"
+version = "0.1.0"
+api = "1.0"
+library = "soulshale_placeholders"
+threading = "concurrent"
+uses = ["files"]
+description = "A PlaceholderAPI for Soulshale: built-in expansions, /papi commands, relational and nested placeholders, formatting and an API for other plugins. Works alone; uses a permissions or economy plugin when one is installed."
+authors = ["MobilGame06"]
+website = "https://github.com/MobilGame06/soulshale-placeholders"
