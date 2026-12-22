@@ -29,6 +29,8 @@ pub struct Refresher {
     names: Mutex<HashMap<(u32, u32), String>>,
     /// The default world's name (`level-name`).
     level: OnceLock<String>,
+    /// The server's protocol number, read once and cached (never read inside a placeholder).
+    protocol: OnceLock<i32>,
     started_ms: i64,
 }
 
@@ -39,6 +41,7 @@ impl Refresher {
             registry,
             names: Mutex::default(),
             level: OnceLock::new(),
+            protocol: OnceLock::new(),
             started_ms: now_ms(),
         }
     }
@@ -130,6 +133,11 @@ impl Refresher {
             });
         }
 
+        if self.protocol.get().is_none()
+            && let Ok(protocol) = soulshale_plugin::network::protocol_version()
+        {
+            let _ = self.protocol.set(protocol);
+        }
         if let Ok(stats) = server::stats() {
             let previous = self.snapshot.server();
             self.snapshot.set_server(ServerData {
@@ -140,6 +148,7 @@ impl Refresher {
                 tick: stats.tick,
                 tick_rate: stats.tick_rate,
                 motd: previous.motd,
+                protocol: self.protocol.get().copied(),
                 started_at_ms: self.started_ms,
                 refreshed_at_ms: started,
             });

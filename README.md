@@ -131,6 +131,7 @@ Wrong types and unknown values never stop the plugin: the default is used and a 
 | `format.translate_colors` | boolean | `true` | | Turn `&` codes (`&a`, `&#ff8800`) into colours in the text API and `/papi parse` |
 | `snapshot.refresh_ticks` | integer | `20` | 1 to 1200 | Ticks between refreshes of the player and server snapshot (20 ticks are one second). Join and quit are applied at once |
 | `snapshot.world_names` | list of strings | not set | | Extra world names to try when a world's name is unknown (`world`, `world_nether` and `world_the_end` are found by themselves, based on `level-name`) |
+| `server.version_name` | string | `""` | up to 64 characters, no control characters | Overrides `%server_version%`. Empty uses the table of verified protocol numbers (the SDK has no version getter). An invalid value warns and is ignored |
 | `expansions.disabled` | list of strings | `[]` | built-in identifiers | Expansions to switch off, for example `["random"]`. A switched-off expansion answers nothing and its namespace is not registered with the host, so another plugin may provide it |
 | `[[custom.placeholder]]` | array of tables | none | up to 512 entries | Your own placeholders, see [Custom placeholders](#custom-placeholders) |
 
@@ -152,6 +153,9 @@ translate_colors = true
 [snapshot]
 refresh_ticks = 20
 # world_names = ["lobby", "arena"]
+
+[server]
+version_name = ""
 
 [expansions]
 disabled = []
@@ -506,6 +510,7 @@ permissions plugin's own namespace for permission checks.
 - Unit tests cover the engine, the util expansions and the data expansions.
 - Values are up to `snapshot.refresh_ticks` old.
 - `%server_motd%` never resolves (the host provides no getter).
+- `%server_version%` comes from a table of verified protocol numbers plus the `server.version_name` override, because the SDK has no version getter (it answers `unknown` otherwise). `%player_displayname%` equals the player name because the SDK has no display name getter.
 - No `%permission_has_<node>%`: the check needs a player handle and
   documents no thread rule.
 - The host has no wildcard expansion; see the permission nodes above.

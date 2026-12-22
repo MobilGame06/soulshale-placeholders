@@ -129,6 +129,8 @@ Needs no player. Author `soulshale`, version `1.0.0`, persistent. 17 placeholder
 | `%server_tick%` | - | snapshot | Tick counter | Unresolved before the first refresh | `123456` |
 | `%server_tick_rate%` | - | snapshot | Target ticks per second with decimals | as `%server_tps%` | `20.00` |
 | `%server_motd%` | - | snapshot | The MOTD, only when the host provides it. The host provides no getter, so this never resolves today | Always unresolved | |
+| `%server_protocol%` | - | snapshot | The server's protocol number, read once and cached | Unresolved until it could be read | `779` |
+| `%server_version%` (alias `%server_version_name%`) | - | snapshot | The game version name. The SDK has no version getter, so the name comes from a table of verified protocol numbers (`KNOWN_VERSIONS`), or from `[server] version_name` when that is set (it wins) | `unknown` when the protocol is not in the table and no override is set | `26.4.1` |
 | `%server_uptime%` | - | live | `1d 2h 3m 4s`, measured from when this plugin started | Always resolves | `1d 1h 1m 1s` |
 | `%server_uptime_seconds%` | - | live | The same in whole seconds | Always resolves | `90061` |
 | `%server_uptime_ms%` | - | live | The same in milliseconds | Always resolves | `90061000` |

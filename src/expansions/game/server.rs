@@ -2,6 +2,7 @@
 
 use crate::engine::{Context, Expansion, format};
 
+use super::versions::{self, KNOWN_VERSIONS};
 use super::{AUTHOR, MAX_PATTERN_BYTES, VERSION, after_key, find_world, listing};
 
 /// TPS at or above this value is green in `tps_colored`.
@@ -24,6 +25,9 @@ const KEYS: &[&str] = &[
     "tick",
     "tick_rate",
     "motd",
+    "protocol",
+    "version",
+    "version_name",
     "uptime",
     "uptime_seconds",
     "uptime_ms",
@@ -47,7 +51,7 @@ impl Expansion for ServerExpansion {
         VERSION
     }
     fn description(&self) -> &str {
-        "Server numbers: online players, TPS, MSPT, ticks, uptime and the date."
+        "Server numbers: online players, TPS, MSPT, ticks, protocol, version, uptime and the date."
     }
     fn placeholders(&self) -> Vec<String> {
         listing("server", KEYS)
@@ -95,6 +99,10 @@ impl Expansion for ServerExpansion {
             "tick" => measured.then(|| s.tick.to_string())?,
             "tick_rate" => format::number(finite_measured(s.tick_rate, measured)?, decimals, false),
             "motd" => s.motd.clone()?,
+            "protocol" => s.protocol?.to_string(),
+            "version" | "version_name" => {
+                versions::version_name(KNOWN_VERSIONS, s.protocol, &settings.server.version_name)
+            }
             "uptime" => format::duration_ms(uptime_ms(), 0),
             "uptime_seconds" => (uptime_ms() / 1000).to_string(),
             "uptime_ms" => uptime_ms().to_string(),
@@ -180,6 +188,38 @@ mod tests {
         assert_eq!(v("server_tick_rate").as_deref(), Some("20.00"));
         assert_eq!(v("server_MAX_Players").as_deref(), Some("20"));
         assert_eq!(v("server_motd"), None);
+    }
+
+    #[test]
+    fn protocol_and_version() {
+        assert_eq!(v("server_protocol"), None);
+        assert_eq!(v("server_version").as_deref(), Some("unknown"));
+        assert_eq!(v("server_version_name").as_deref(), Some("unknown"));
+        let r = with_server(|s| s.protocol = Some(12345));
+        assert_eq!(val(&r, "server_protocol", None).as_deref(), Some("12345"));
+        assert_eq!(val(&r, "server_VERSION", None).as_deref(), Some("unknown"));
+    }
+
+    #[test]
+    fn version_override_wins() {
+        let r = with_server(|s| s.protocol = Some(1));
+        let mut settings = crate::settings::Settings::default();
+        settings.server.version_name = "9.9".into();
+        r.set_settings(settings);
+        assert_eq!(val(&r, "server_version", None).as_deref(), Some("9.9"));
+        assert_eq!(val(&r, "server_version_name", None).as_deref(), Some("9.9"));
+    }
+
+    #[test]
+    fn version_placeholders_are_listed() {
+        let list = ServerExpansion.placeholders();
+        for p in [
+            "%server_protocol%",
+            "%server_version%",
+            "%server_version_name%",
+        ] {
+            assert!(list.iter().any(|x| x == p), "{p} in {list:?}");
+        }
     }
 
     #[test]

@@ -35,6 +35,11 @@ refresh_ticks = 20
 # world_the_end are found by themselves).
 # world_names = ["lobby", "arena"]
 
+[server]
+# Overrides %server_version% (the SDK has no version getter, so the name otherwise comes from a
+# table of verified protocol numbers). Empty: use the table. At most 64 characters.
+version_name = ""
+
 [expansions]
 # Identifiers of expansions to switch off. A switched-off expansion answers nothing and its
 # namespace is not registered with the server, so another plugin may provide it.

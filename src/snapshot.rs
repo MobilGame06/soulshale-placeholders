@@ -10,7 +10,7 @@
 //!
 //! What the SDK cannot give from any thread is left out on purpose and is not faked: health,
 //! food, XP, flying, sneaking, held item, statistics (they need the entity's owner), the chat
-//! display name (write only), the MOTD and the server version name (no getter), client address
+//! display name (write only), the MOTD and the server version name (no getter; only the protocol number is read), client address
 //! and brand (the SDK offers no safe accessor to its text).
 
 use std::collections::HashMap;
@@ -178,6 +178,8 @@ pub struct ServerData {
     pub tick_rate: f64,
     /// TODO: the SDK has no MOTD getter, so this stays `None`.
     pub motd: Option<String>,
+    /// The server's protocol number, read once; `None` until it could be read.
+    pub protocol: Option<i32>,
     /// When the plugin started, in milliseconds since the epoch (an approximation of the
     /// server's uptime: the SDK has no uptime call).
     pub started_at_ms: i64,

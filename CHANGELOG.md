@@ -28,6 +28,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   node per subcommand.
 - Snapshot of player and server data, refreshed every `snapshot.refresh_ticks` ticks on the global
   owner.
+- `%server_protocol%`, `%server_version%` (alias `%server_version_name%`) and the `[server] version_name` override. The name comes from a table of verified protocol numbers, since the SDK has no version getter.
 - Text API for the plugin's own code: `parse`, `parse_bracket`, `parse_all`, `parse_relational`
   and `contains`.
 - Complete documentation: `docs/PLACEHOLDERS.md` (index of all 17 namespaces plus `perms` of

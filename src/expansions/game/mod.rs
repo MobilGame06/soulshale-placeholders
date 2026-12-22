@@ -21,6 +21,7 @@ use crate::snapshot::{Snapshot, WorldData};
 pub mod player;
 pub mod server;
 pub mod time;
+pub mod versions;
 pub mod world;
 
 /// The expansions of this group.
@@ -147,6 +148,7 @@ pub(crate) mod testing {
             tick: 123_456,
             tick_rate: 20.0,
             motd: None,
+            protocol: None,
             started_at_ms: 1_000,
             refreshed_at_ms: 2_000,
         });

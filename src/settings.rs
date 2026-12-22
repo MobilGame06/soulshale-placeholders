@@ -115,6 +115,17 @@ pub struct SnapshotSettings {
     pub world_names: Vec<String>,
 }
 
+/// `[server]`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ServerSettings {
+    /// Overrides `%server_version%` when not empty (at most 64 characters, no control
+    /// characters).
+    pub version_name: String,
+}
+
+/// The longest `server.version_name` in characters.
+pub const MAX_VERSION_NAME_CHARS: usize = 64;
+
 /// One entry of `[[custom.placeholder]]`.
 ///
 /// The core only reads the identity of an entry; the data agent's `custom` expansion reads the
@@ -142,6 +153,7 @@ pub struct Settings {
     pub general: General,
     pub format: FormatSettings,
     pub snapshot: SnapshotSettings,
+    pub server: ServerSettings,
     /// Identifiers of expansions that are switched off (`[expansions] disabled`).
     pub disabled: Vec<String>,
     /// The config-defined placeholders (`[[custom.placeholder]]`).
@@ -173,6 +185,7 @@ impl Default for Settings {
                 refresh_ticks: 20,
                 world_names: Vec::new(),
             },
+            server: ServerSettings::default(),
             disabled: Vec::new(),
             custom: Vec::new(),
             custom_raw: String::new(),
@@ -292,6 +305,17 @@ impl Settings {
             w.push("snapshot.world_names: expected a list of names".into());
         }
 
+        if let Some(name) = string("server.version_name", &mut w) {
+            let name = name.trim();
+            if name.chars().count() > MAX_VERSION_NAME_CHARS || name.chars().any(char::is_control) {
+                w.push(format!(
+                    "server.version_name: at most {MAX_VERSION_NAME_CHARS} characters and no control characters, ignored"
+                ));
+            } else {
+                s.server.version_name = name.to_owned();
+            }
+        }
+
         if let Some(list) = source
             .toml("expansions.disabled")
             .and_then(|t| parse_value(&t))
@@ -387,6 +411,28 @@ mod tests {
         let from_file = load(DEFAULTS);
         assert_eq!(from_file, Settings::default());
         assert!(from_file.warnings.is_empty());
+    }
+
+    #[test]
+    fn server_version_name_override_is_validated() {
+        assert_eq!(
+            load("[server]\nversion_name = \" 1.2.3 \"")
+                .server
+                .version_name,
+            "1.2.3"
+        );
+        for bad in ["x".repeat(65), "a\\nb".to_owned(), "a\\u0007b".to_owned()] {
+            let s = load(&format!("[server]\nversion_name = \"{bad}\""));
+            assert_eq!(s.server.version_name, "", "{bad}");
+            assert_eq!(s.warnings.len(), 1, "{bad}");
+        }
+        assert_eq!(load("[server]\nversion_name = \"\"").warnings.len(), 0);
+        assert_eq!(
+            load(&format!("[server]\nversion_name = \"{}\"", "x".repeat(64)))
+                .warnings
+                .len(),
+            0
+        );
     }
 
     #[test]
