@@ -1,0 +1,50 @@
+# Soulshale Placeholders: the defaults, written to plugins/soulshale-placeholders/config.toml
+# on first start. `/papi reload` re-reads this file.
+
+[general]
+# Log what the plugin does (registered namespaces, refreshes, resolve problems).
+debug = false
+# Language of command messages when a player's own language is not known: "en" or "de".
+language = "en"
+# How many levels of nested placeholders are resolved, for example
+# %math_{player_level}*2% is one level. Deeper ones stay as written (1 to 16). This also stops
+# an expansion that refers to itself.
+max_depth = 4
+# The longest text one resolve may produce, in bytes (256 to 1048576). Longer output is cut.
+max_output_chars = 65536
+
+[format]
+# What a true / false value prints as.
+true_text = "yes"
+false_text = "no"
+# The pattern of dates. Tokens: yyyy yy MMM MM M dd d EEE HH H mm ss SSS.
+# Text in single quotes is literal.
+date_format = "yyyy-MM-dd HH:mm:ss"
+# Minutes added to UTC when a date is printed (120 is UTC+2, -300 is UTC-5).
+utc_offset_minutes = 0
+# Fractional digits of numbers (0 to 10).
+number_decimals = 2
+# Turn & colour codes (&a, &#ff8800) into colours in the text API and /papi parse.
+translate_colors = true
+
+[snapshot]
+# Player and server values that a placeholder reads are copied by a task every N ticks
+# (20 ticks are one second; 1 to 1200). Join and quit are applied at once.
+refresh_ticks = 20
+# Names of extra worlds, tried when the name of a world is not known (world, world_nether and
+# world_the_end are found by themselves).
+# world_names = ["lobby", "arena"]
+
+[expansions]
+# Identifiers of expansions to switch off. A switched-off expansion answers nothing and its
+# namespace is not registered with the server, so another plugin may provide it.
+# disabled = ["random", "animation"]
+disabled = []
+
+# Your own placeholders (`%custom_<id>%`) are defined as an array of tables. The `custom`
+# expansion reads them; this is the shape, the keys depend on `type`:
+#
+# [[custom.placeholder]]
+# id = "motto"              # %custom_motto%
+# type = "static"           # static (default), list, conditional, map
+# value = "Play fair"

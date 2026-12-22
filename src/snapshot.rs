@@ -1,0 +1,455 @@
+//! A read-only copy of player and server data for placeholders.
+//!
+//! Placeholder providers run on any thread and may read no world, so they read this snapshot
+//! instead of asking the server. [`crate::lifecycle`] refreshes it with a task on the global
+//! owner and applies join and quit at once; everything here is plain data and pure.
+//!
+//! Expansions only read it: [`Snapshot::player`], [`Snapshot::player_by_name`],
+//! [`Snapshot::players`], [`Snapshot::server`], [`Snapshot::worlds`], [`Snapshot::world`].
+//! Each call returns a copy, so no lock is held while an expansion works.
+//!
+//! What the SDK cannot give from any thread is left out on purpose and is not faked: health,
+//! food, XP, flying, sneaking, held item, statistics (they need the entity's owner), the chat
+//! display name (write only), the MOTD and the server version name (no getter), client address
+//! and brand (the SDK offers no safe accessor to its text).
+
+use std::collections::HashMap;
+use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
+
+use soulshale_plugin::Uuid;
+
+/// What the snapshot knows about one online player.
+#[derive(Clone, Debug)]
+pub struct PlayerData {
+    pub uuid: Uuid,
+    pub name: String,
+    /// The chat name. The SDK has no getter, so this is the name until a plugin that sets
+    /// display names tells otherwise (TODO: no source).
+    pub display_name: String,
+    /// Latency in milliseconds.
+    pub ping: i32,
+    /// One of `abi::game_mode` (0 survival, 1 creative, 2 adventure, 3 spectator).
+    pub game_mode: u32,
+    /// Operator level, 0 for none.
+    pub op_level: u32,
+    /// Name of the world the player is in, when known.
+    pub world: Option<String>,
+    /// Dimension key of that world (`minecraft:overworld`), when known.
+    pub dimension: Option<String>,
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub alive: bool,
+    pub spectator: bool,
+    /// The client language such as `en_us`, known after the client reported it.
+    pub locale: Option<String>,
+    /// When the player joined, in milliseconds since the epoch (the plugin's own clock).
+    pub joined_at_ms: i64,
+    /// First join of the player ever, in milliseconds since the epoch.
+    pub first_played: Option<i64>,
+    /// Last time the player's data was saved before this session, in milliseconds.
+    pub last_played: Option<i64>,
+}
+
+impl PlayerData {
+    /// A new entry with only the identity known.
+    pub fn new(uuid: Uuid, name: &str, joined_at_ms: i64) -> Self {
+        Self {
+            uuid,
+            name: name.to_owned(),
+            display_name: name.to_owned(),
+            ping: 0,
+            game_mode: 0,
+            op_level: 0,
+            world: None,
+            dimension: None,
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            yaw: 0.0,
+            pitch: 0.0,
+            alive: true,
+            spectator: false,
+            locale: None,
+            joined_at_ms,
+            first_played: None,
+            last_played: None,
+        }
+    }
+
+    /// The key of the player in maps.
+    pub fn id(&self) -> u128 {
+        self.uuid.to_u128()
+    }
+
+    /// Whether the player is an operator.
+    pub fn is_op(&self) -> bool {
+        self.op_level > 0
+    }
+
+    /// The name of the game mode in lower case.
+    pub fn game_mode_name(&self) -> &'static str {
+        game_mode_name(self.game_mode)
+    }
+}
+
+/// The name of a game mode id.
+pub fn game_mode_name(id: u32) -> &'static str {
+    match id {
+        0 => "survival",
+        1 => "creative",
+        2 => "adventure",
+        3 => "spectator",
+        _ => "unknown",
+    }
+}
+
+/// The weather of the server.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Weather {
+    #[default]
+    Clear,
+    Rain,
+    Thunder,
+}
+
+impl Weather {
+    /// From an `abi::worlds::weather` id.
+    pub fn from_id(id: u32) -> Self {
+        match id {
+            1 => Self::Rain,
+            2 => Self::Thunder,
+            _ => Self::Clear,
+        }
+    }
+
+    /// Lower-case name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Clear => "clear",
+            Self::Rain => "rain",
+            Self::Thunder => "thunder",
+        }
+    }
+}
+
+/// What the snapshot knows about one world.
+#[derive(Clone, Debug, Default)]
+pub struct WorldData {
+    /// The world's name (folder), or a stand-in when it could not be found out.
+    pub name: String,
+    /// `minecraft:overworld`, `minecraft:the_nether`, `minecraft:the_end`, or `custom`.
+    pub dimension: String,
+    /// One of `abi::worlds::environment`.
+    pub environment: u32,
+    pub loaded: bool,
+    /// Time of day in ticks.
+    pub time: i64,
+    pub weather: Weather,
+    pub raining: bool,
+    pub thundering: bool,
+    /// Players in this world.
+    pub players: usize,
+    /// The world's handle (index, generation), for the refresher.
+    pub handle: (u32, u32),
+}
+
+/// The dimension key of an `abi::worlds::environment` id.
+pub fn dimension_of_environment(environment: u32) -> &'static str {
+    match environment {
+        0 => "minecraft:overworld",
+        1 => "minecraft:the_nether",
+        2 => "minecraft:the_end",
+        _ => "custom",
+    }
+}
+
+/// What the snapshot knows about the server.
+#[derive(Clone, Debug, Default)]
+pub struct ServerData {
+    pub online: u32,
+    pub max_players: u32,
+    pub tps: f64,
+    pub mspt: f64,
+    /// The server's tick count.
+    pub tick: u64,
+    pub tick_rate: f64,
+    /// TODO: the SDK has no MOTD getter, so this stays `None`.
+    pub motd: Option<String>,
+    /// When the plugin started, in milliseconds since the epoch (an approximation of the
+    /// server's uptime: the SDK has no uptime call).
+    pub started_at_ms: i64,
+    /// When the snapshot was last refreshed, in milliseconds since the epoch; 0 before the
+    /// first refresh.
+    pub refreshed_at_ms: i64,
+}
+
+#[derive(Default)]
+struct Data {
+    players: HashMap<u128, PlayerData>,
+    server: ServerData,
+    worlds: Vec<WorldData>,
+}
+
+/// The shared snapshot. Cloning shares the same data.
+#[derive(Clone, Default)]
+pub struct Snapshot(Arc<RwLock<Data>>);
+
+impl std::fmt::Debug for Snapshot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Snapshot")
+            .field("players", &self.read().players.len())
+            .finish()
+    }
+}
+
+impl Snapshot {
+    /// An empty snapshot.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn read(&self) -> RwLockReadGuard<'_, Data> {
+        self.0.read().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn write(&self) -> RwLockWriteGuard<'_, Data> {
+        self.0.write().unwrap_or_else(|e| e.into_inner())
+    }
+
+    // Reading.
+
+    /// An online player by UUID.
+    pub fn player(&self, uuid: Uuid) -> Option<PlayerData> {
+        self.read().players.get(&uuid.to_u128()).cloned()
+    }
+
+    /// An online player by name, ignoring case.
+    pub fn player_by_name(&self, name: &str) -> Option<PlayerData> {
+        self.read()
+            .players
+            .values()
+            .find(|p| p.name.eq_ignore_ascii_case(name))
+            .cloned()
+    }
+
+    /// Every online player, sorted by name (ignoring case).
+    pub fn players(&self) -> Vec<PlayerData> {
+        let mut list: Vec<PlayerData> = self.read().players.values().cloned().collect();
+        list.sort_by_key(|p| p.name.to_ascii_lowercase());
+        list
+    }
+
+    /// How many players the snapshot holds.
+    pub fn player_count(&self) -> usize {
+        self.read().players.len()
+    }
+
+    /// The server's numbers.
+    pub fn server(&self) -> ServerData {
+        self.read().server.clone()
+    }
+
+    /// Every world, in the order the server lists them.
+    pub fn worlds(&self) -> Vec<WorldData> {
+        self.read().worlds.clone()
+    }
+
+    /// A world by name, ignoring case.
+    pub fn world(&self, name: &str) -> Option<WorldData> {
+        self.read()
+            .worlds
+            .iter()
+            .find(|w| w.name.eq_ignore_ascii_case(name))
+            .cloned()
+    }
+
+    // Writing (the refresher and the event handlers).
+
+    /// Adds or replaces a player.
+    pub fn upsert_player(&self, player: PlayerData) {
+        self.write().players.insert(player.id(), player);
+    }
+
+    /// Changes a player in place; false when it is not in the snapshot.
+    pub fn update_player(&self, uuid: Uuid, change: impl FnOnce(&mut PlayerData)) -> bool {
+        match self.write().players.get_mut(&uuid.to_u128()) {
+            Some(player) => {
+                change(player);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Removes a player; false when it was not there.
+    pub fn remove_player(&self, uuid: Uuid) -> bool {
+        self.write().players.remove(&uuid.to_u128()).is_some()
+    }
+
+    /// Applies a refresh: players in `live` replace the stored ones; stored players that are
+    /// not in `live` are dropped unless they joined at or after `keep_joined_since_ms` (they
+    /// joined while the refresh was reading and are not in its list yet).
+    pub fn apply_players(&self, live: Vec<PlayerData>, keep_joined_since_ms: i64) {
+        let mut data = self.write();
+        let mut next: HashMap<u128, PlayerData> = live.into_iter().map(|p| (p.id(), p)).collect();
+        for (id, old) in data.players.drain() {
+            if old.joined_at_ms >= keep_joined_since_ms {
+                next.entry(id).or_insert(old);
+            }
+        }
+        data.players = next;
+    }
+
+    /// Replaces the server numbers.
+    pub fn set_server(&self, server: ServerData) {
+        self.write().server = server;
+    }
+
+    /// Replaces the world list.
+    pub fn set_worlds(&self, worlds: Vec<WorldData>) {
+        self.write().worlds = worlds;
+    }
+
+    /// Sets the client language of a player (an event feeds it).
+    pub fn set_locale(&self, uuid: Uuid, locale: &str) -> bool {
+        self.update_player(uuid, |p| p.locale = Some(locale.to_owned()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn uuid(n: u128) -> Uuid {
+        Uuid::from_u128(n)
+    }
+
+    fn player(n: u128, name: &str, joined: i64) -> PlayerData {
+        PlayerData::new(uuid(n), name, joined)
+    }
+
+    #[test]
+    fn empty_snapshot() {
+        let s = Snapshot::new();
+        assert!(s.players().is_empty());
+        assert!(s.player(uuid(1)).is_none());
+        assert!(s.player_by_name("x").is_none());
+        assert_eq!(s.server().online, 0);
+        assert!(s.worlds().is_empty());
+    }
+
+    #[test]
+    fn upsert_get_remove() {
+        let s = Snapshot::new();
+        s.upsert_player(player(1, "Steve", 0));
+        assert_eq!(s.player(uuid(1)).map(|p| p.name), Some("Steve".into()));
+        assert_eq!(s.player_count(), 1);
+        assert!(s.remove_player(uuid(1)));
+        assert!(!s.remove_player(uuid(1)));
+        assert!(s.player(uuid(1)).is_none());
+    }
+
+    #[test]
+    fn find_by_name_ignores_case() {
+        let s = Snapshot::new();
+        s.upsert_player(player(1, "Steve", 0));
+        assert!(s.player_by_name("sTEVE").is_some());
+        assert!(s.player_by_name("Alex").is_none());
+    }
+
+    #[test]
+    fn players_are_sorted_by_name() {
+        let s = Snapshot::new();
+        s.upsert_player(player(1, "bob", 0));
+        s.upsert_player(player(2, "Alice", 0));
+        s.upsert_player(player(3, "carl", 0));
+        let names: Vec<_> = s.players().into_iter().map(|p| p.name).collect();
+        assert_eq!(names, ["Alice", "bob", "carl"]);
+    }
+
+    #[test]
+    fn update_and_locale() {
+        let s = Snapshot::new();
+        s.upsert_player(player(1, "Steve", 0));
+        assert!(s.update_player(uuid(1), |p| p.ping = 42));
+        assert!(!s.update_player(uuid(2), |p| p.ping = 1));
+        assert!(s.set_locale(uuid(1), "de_de"));
+        let p = s.player(uuid(1)).expect("player");
+        assert_eq!((p.ping, p.locale.as_deref()), (42, Some("de_de")));
+    }
+
+    #[test]
+    fn apply_drops_players_that_left() {
+        let s = Snapshot::new();
+        s.upsert_player(player(1, "a", 10));
+        s.upsert_player(player(2, "b", 10));
+        s.apply_players(vec![player(1, "a", 10)], 100);
+        assert!(s.player(uuid(2)).is_none());
+        assert!(s.player(uuid(1)).is_some());
+    }
+
+    #[test]
+    fn apply_keeps_players_that_joined_during_the_refresh() {
+        let s = Snapshot::new();
+        s.upsert_player(player(1, "old", 10));
+        s.upsert_player(player(2, "new", 150));
+        s.apply_players(vec![], 100);
+        assert!(s.player(uuid(1)).is_none());
+        assert!(s.player(uuid(2)).is_some());
+    }
+
+    #[test]
+    fn apply_replaces_data_of_live_players() {
+        let s = Snapshot::new();
+        s.upsert_player(player(1, "a", 10));
+        let mut fresh = player(1, "a", 10);
+        fresh.ping = 7;
+        s.apply_players(vec![fresh], 0);
+        assert_eq!(s.player(uuid(1)).map(|p| p.ping), Some(7));
+    }
+
+    #[test]
+    fn server_and_worlds_round_trip() {
+        let s = Snapshot::new();
+        s.set_server(ServerData {
+            online: 3,
+            max_players: 20,
+            tps: 19.9,
+            ..ServerData::default()
+        });
+        s.set_worlds(vec![WorldData {
+            name: "World".into(),
+            players: 2,
+            ..WorldData::default()
+        }]);
+        assert_eq!(s.server().online, 3);
+        assert_eq!(s.world("world").map(|w| w.players), Some(2));
+        assert!(s.world("nether").is_none());
+    }
+
+    #[test]
+    fn clones_share_data() {
+        let a = Snapshot::new();
+        let b = a.clone();
+        a.upsert_player(player(1, "x", 0));
+        assert_eq!(b.player_count(), 1);
+    }
+
+    #[test]
+    fn names_of_modes_weather_and_dimensions() {
+        assert_eq!(game_mode_name(1), "creative");
+        assert_eq!(game_mode_name(9), "unknown");
+        assert_eq!(Weather::from_id(2).name(), "thunder");
+        assert_eq!(Weather::from_id(9), Weather::Clear);
+        assert_eq!(dimension_of_environment(1), "minecraft:the_nether");
+        assert_eq!(dimension_of_environment(3), "custom");
+        let mut p = player(1, "x", 0);
+        assert!(!p.is_op());
+        p.op_level = 4;
+        assert!(p.is_op());
+        assert_eq!(p.game_mode_name(), "survival");
+    }
+}
