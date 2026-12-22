@@ -8,15 +8,44 @@
 //! [`Snapshot::players`], [`Snapshot::server`], [`Snapshot::worlds`], [`Snapshot::world`].
 //! Each call returns a copy, so no lock is held while an expansion works.
 //!
-//! What the SDK cannot give from any thread is left out on purpose and is not faked: health,
-//! food, XP, flying, sneaking, held item, statistics (they need the entity's owner), the chat
-//! display name (write only), the MOTD and the server version name (no getter; only the protocol number is read), client address
-//! and brand (the SDK offers no safe accessor to its text).
+//! Health, food, XP, air, flying, sneaking, held item and statistics need the player's owner:
+//! one repeating task per player on that owner fills [`PlayerData::live`] (see
+//! [`crate::lifecycle`]). Until its first run a player has no live data. What the SDK cannot
+//! give at all is left out on purpose and is not faked: the chat display name (write only), the
+//! MOTD, client address and brand (the SDK offers no safe accessor to its text).
 
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use soulshale_plugin::Uuid;
+
+/// Values only the player's owner can read, copied by the per-player task. Older than one
+/// `snapshot.player_refresh_ticks` period at most; a read that failed keeps the previous value.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LiveData {
+    pub health: Option<f64>,
+    pub max_health: Option<f64>,
+    pub food: Option<i64>,
+    pub saturation: Option<f64>,
+    pub xp_level: Option<i64>,
+    /// Progress to the next level, 0 to 1.
+    pub xp_progress: Option<f64>,
+    pub xp_total: Option<i64>,
+    pub air: Option<i64>,
+    pub fire_ticks: Option<i64>,
+    pub flying: Option<bool>,
+    pub sneaking: Option<bool>,
+    pub sprinting: Option<bool>,
+    /// Selected hotbar slot, 0 to 8.
+    pub selected_slot: Option<i64>,
+    /// Item id of the main hand (`minecraft:air` when empty).
+    pub held_item: Option<String>,
+    pub held_amount: Option<u32>,
+    /// The configured statistics, by lower-case name.
+    pub statistics: HashMap<String, i32>,
+    /// When the task last ran, in milliseconds since the epoch.
+    pub updated_ms: i64,
+}
 
 /// What the snapshot knows about one online player.
 #[derive(Clone, Debug)]
@@ -51,6 +80,8 @@ pub struct PlayerData {
     pub first_played: Option<i64>,
     /// Last time the player's data was saved before this session, in milliseconds.
     pub last_played: Option<i64>,
+    /// Health, food, XP and the like; `None` until the player's task ran once.
+    pub live: Option<LiveData>,
 }
 
 impl PlayerData {
@@ -76,6 +107,7 @@ impl PlayerData {
             joined_at_ms,
             first_played: None,
             last_played: None,
+            live: None,
         }
     }
 
@@ -334,6 +366,8 @@ impl Snapshot {
                 fresh.first_played = old.first_played.or(fresh.first_played);
                 fresh.last_played = old.last_played.or(fresh.last_played);
                 fresh.joined_at_ms = old.joined_at_ms;
+                // Written by the player's own task, never by a refresh.
+                fresh.live.clone_from(&old.live);
                 if fresh.name.is_empty() {
                     fresh.name.clone_from(&old.name);
                     fresh.display_name.clone_from(&old.display_name);
@@ -359,6 +393,11 @@ impl Snapshot {
     /// Replaces the world list.
     pub fn set_worlds(&self, worlds: Vec<WorldData>) {
         self.write().worlds = worlds;
+    }
+
+    /// Stores the live values of a player; false when it is not in the snapshot.
+    pub fn set_live(&self, uuid: Uuid, live: LiveData) -> bool {
+        self.update_player(uuid, |p| p.live = Some(live))
     }
 
     /// Sets the client language of a player (an event feeds it).
@@ -476,6 +515,22 @@ mod tests {
         assert_eq!(s.server().online, 3);
         assert_eq!(s.world("world").map(|w| w.players), Some(2));
         assert!(s.world("nether").is_none());
+    }
+
+    #[test]
+    fn live_data_survives_a_refresh_and_a_missing_player_is_refused() {
+        let s = Snapshot::new();
+        s.upsert_player(player(1, "a", 10));
+        let live = LiveData {
+            health: Some(7.5),
+            updated_ms: 5,
+            ..LiveData::default()
+        };
+        assert!(s.set_live(uuid(1), live.clone()));
+        assert!(!s.set_live(uuid(2), live.clone()));
+        s.apply_players(vec![player(1, "a", 10)], 0);
+        assert_eq!(s.player(uuid(1)).and_then(|p| p.live), Some(live));
+        assert!(s.player(uuid(2)).is_none());
     }
 
     #[test]

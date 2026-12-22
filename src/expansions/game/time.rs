@@ -149,6 +149,14 @@ mod tests {
     }
 
     #[test]
+    fn the_pattern_cap_is_1024_bytes() {
+        assert_eq!(MAX_PATTERN_BYTES, 1024);
+        let at_cap = "y".repeat(MAX_PATTERN_BYTES);
+        assert!(v(&format!("time_{at_cap}")).is_some());
+        assert_eq!(v(&format!("time_{at_cap}y")), None);
+    }
+
+    #[test]
     fn utc_ignores_the_offset() {
         let r = registry();
         let mut settings = Settings::default();

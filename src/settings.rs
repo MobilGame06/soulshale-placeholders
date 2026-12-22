@@ -111,6 +111,12 @@ pub struct FormatSettings {
 pub struct SnapshotSettings {
     /// Ticks between refreshes of the player and server snapshot (1 to 1200).
     pub refresh_ticks: u64,
+    /// Ticks between reads of one player's health, food, XP and statistics on the player's
+    /// owner (1 to 1200).
+    pub player_refresh_ticks: u64,
+    /// Statistics a task reads for `%player_statistic_<name>%` (at most
+    /// [`MAX_STATISTICS`], lower case, valid names only).
+    pub statistics: Vec<String>,
     /// Extra world names to look up when a world's name is not known yet.
     pub world_names: Vec<String>,
 }
@@ -121,6 +127,69 @@ pub struct ServerSettings {
     /// Overrides `%server_version%` when not empty (at most 64 characters, no control
     /// characters).
     pub version_name: String,
+}
+
+/// How many statistics `snapshot.statistics` may list.
+pub const MAX_STATISTICS: usize = 32;
+/// The longest statistic name in bytes.
+pub const MAX_STATISTIC_NAME: usize = 64;
+/// The statistic that is listed by default and feeds `%player_playtime%`. The dotted
+/// scoreboard-criteria spelling is the one verified against a live server.
+pub const PLAY_TIME_STATISTIC: &str = "minecraft.custom:minecraft.play_time";
+
+/// Brings a statistic name into the canonical dotted form `a.b:c.d` that the host accepts.
+/// The colon form `a:b:c:d` (`minecraft:custom:minecraft:jump`) is converted to
+/// `a.b:c.d`; the dotted form is kept. The result is lower case. Anything else is rejected:
+/// empty names and parts, names over [`MAX_STATISTIC_NAME`] bytes, and characters other than
+/// letters, digits and `_ . / -`.
+pub fn normalize_statistic(name: &str) -> Option<String> {
+    if name.is_empty() || name.len() > MAX_STATISTIC_NAME {
+        return None;
+    }
+    let lower = name.to_ascii_lowercase();
+    if !lower
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_.:/-".contains(&b))
+    {
+        return None;
+    }
+    let parts: Vec<&str> = lower.split(':').collect();
+    if parts.iter().any(|p| p.is_empty()) {
+        return None;
+    }
+    match parts.as_slice() {
+        [a, b, c, d] if ![a, b, c, d].iter().any(|p| p.contains('.')) => {
+            Some(format!("{a}.{b}:{c}.{d}"))
+        }
+        [_, _] => Some(lower),
+        _ => None,
+    }
+}
+
+/// Cleans a configured statistics list: trims, normalizes (see [`normalize_statistic`]),
+/// drops invalid names (with a warning) and duplicates (also across spellings) and cuts the
+/// list at [`MAX_STATISTICS`].
+pub fn plan_statistics(raw: &[String], warnings: &mut Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for entry in raw {
+        let Some(name) = normalize_statistic(entry.trim()) else {
+            warnings.push(format!(
+                "snapshot.statistics: \"{entry}\" is not a valid statistic name, ignored"
+            ));
+            continue;
+        };
+        if out.contains(&name) {
+            continue;
+        }
+        if out.len() >= MAX_STATISTICS {
+            warnings.push(format!(
+                "snapshot.statistics: more than {MAX_STATISTICS} entries, the rest is ignored"
+            ));
+            break;
+        }
+        out.push(name);
+    }
+    out
 }
 
 /// The longest `server.version_name` in characters.
@@ -183,6 +252,8 @@ impl Default for Settings {
             },
             snapshot: SnapshotSettings {
                 refresh_ticks: 20,
+                player_refresh_ticks: 20,
+                statistics: vec![PLAY_TIME_STATISTIC.to_owned()],
                 world_names: Vec::new(),
             },
             server: ServerSettings::default(),
@@ -196,14 +267,17 @@ impl Default for Settings {
 
 /// Parses TOML text that holds either a document or a bare value.
 fn parse_value(text: &str) -> Option<toml::Value> {
-    if let Ok(table) = text.parse::<toml::Table>() {
-        return Some(toml::Value::Table(table));
-    }
+    // A bare value first: `["a"]` is also a valid document (a table header), so a one-entry
+    // list would otherwise be read as an empty table.
     let wrapped = format!("v = {text}");
-    wrapped
+    if let Some(value) = wrapped
         .parse::<toml::Table>()
         .ok()
         .and_then(|mut t| t.remove("v"))
+    {
+        return Some(value);
+    }
+    text.parse::<toml::Table>().ok().map(toml::Value::Table)
 }
 
 fn string_list(value: &toml::Value) -> Vec<String> {
@@ -295,6 +369,17 @@ impl Settings {
 
         s.snapshot.refresh_ticks =
             clamp_usize(int("snapshot.refresh_ticks", &mut w), 20, 1, 1200) as u64;
+        s.snapshot.player_refresh_ticks =
+            clamp_usize(int("snapshot.player_refresh_ticks", &mut w), 20, 1, 1200) as u64;
+        if let Some(list) = source
+            .toml("snapshot.statistics")
+            .and_then(|t| parse_value(&t))
+            .filter(toml::Value::is_array)
+        {
+            s.snapshot.statistics = plan_statistics(&string_list(&list), &mut w);
+        } else if source.toml("snapshot.statistics").is_some() {
+            w.push("snapshot.statistics: expected a list of statistic names".into());
+        }
         if let Some(list) = source
             .toml("snapshot.world_names")
             .and_then(|t| parse_value(&t))
@@ -436,6 +521,85 @@ mod tests {
     }
 
     #[test]
+    fn player_refresh_and_statistics_are_validated() {
+        let s = load("[snapshot]\nplayer_refresh_ticks = 0");
+        assert_eq!(s.snapshot.player_refresh_ticks, 1);
+        let s = load("[snapshot]\nplayer_refresh_ticks = 99999");
+        assert_eq!(s.snapshot.player_refresh_ticks, 1200);
+        let s = load("[snapshot]\nplayer_refresh_ticks = \"x\"\nstatistics = \"a\"");
+        assert_eq!(s.snapshot.player_refresh_ticks, 20);
+        assert_eq!(s.snapshot.statistics, [PLAY_TIME_STATISTIC]);
+        assert_eq!(s.warnings.len(), 2);
+        let s = load(
+            "[snapshot]\nstatistics = [\" Minecraft:Custom:Minecraft:Jump \", \"minecraft.custom:minecraft.jump\", \"bad name\", \"\", \"UPPER é\"]",
+        );
+        assert_eq!(s.snapshot.statistics, ["minecraft.custom:minecraft.jump"]);
+        assert_eq!(s.warnings.len(), 2, "{:?}", s.warnings);
+        let s = load("[snapshot]\nstatistics = []");
+        assert!(s.snapshot.statistics.is_empty() && s.warnings.is_empty());
+    }
+
+    #[test]
+    fn the_statistics_list_is_capped() {
+        let raw: Vec<String> = (0..40).map(|n| format!("minecraft.custom:s{n}")).collect();
+        let mut w = Vec::new();
+        let out = plan_statistics(&raw, &mut w);
+        assert_eq!(out.len(), MAX_STATISTICS);
+        assert_eq!(w.len(), 1);
+    }
+
+    #[test]
+    fn statistic_names_are_normalized() {
+        let dotted = Some("minecraft.custom:minecraft.jump".to_owned());
+        assert_eq!(
+            normalize_statistic("minecraft:custom:minecraft:jump"),
+            dotted
+        );
+        assert_eq!(
+            normalize_statistic("Minecraft.Custom:Minecraft.Jump"),
+            dotted
+        );
+        assert_eq!(
+            normalize_statistic("minecraft:mined:minecraft:stone").as_deref(),
+            Some("minecraft.mined:minecraft.stone")
+        );
+        assert_eq!(
+            normalize_statistic(PLAY_TIME_STATISTIC).as_deref(),
+            Some(PLAY_TIME_STATISTIC)
+        );
+        for bad in [
+            "",
+            "a b:c.d",
+            "a.b:c.d\n",
+            "minecraft:custom:minecraft:",
+            ":custom:minecraft:jump",
+            "a::b",
+            "jump",
+            "a:b:c",
+            "a:b:c:d:e",
+            "é.b:c.d",
+        ] {
+            assert_eq!(normalize_statistic(bad), None, "{bad:?}");
+        }
+        assert!(normalize_statistic(&format!("a.b:{}", "c".repeat(MAX_STATISTIC_NAME))).is_none());
+        let long = format!("a.b:{}", "c".repeat(MAX_STATISTIC_NAME - 4));
+        assert!(normalize_statistic(&long).is_some());
+    }
+
+    #[test]
+    fn both_spellings_collapse_into_one_entry_before_the_cap() {
+        let mut raw: Vec<String> = Vec::new();
+        for n in 0..MAX_STATISTICS {
+            raw.push(format!("minecraft:custom:minecraft:s{n}"));
+            raw.push(format!("minecraft.custom:minecraft.s{n}"));
+        }
+        let mut w = Vec::new();
+        let out = plan_statistics(&raw, &mut w);
+        assert_eq!(out.len(), MAX_STATISTICS);
+        assert!(w.is_empty(), "{w:?}");
+    }
+
+    #[test]
     fn empty_config_gives_defaults() {
         assert_eq!(load(""), Settings::default());
     }
@@ -559,6 +723,7 @@ mod tests {
         assert!(parse_value("[\"a\", \"b\"]").is_some_and(|v| v.is_array()));
         assert!(parse_value("{ x = 1 }").is_some_and(|v| v.is_table()));
         assert!(parse_value("= = =").is_none());
+        assert!(parse_value("[\"a\"]").is_some_and(|v| v.as_array().is_some_and(|a| a.len() == 1)));
     }
 
     #[test]

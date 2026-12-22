@@ -6,8 +6,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Toggling a namespace from several threads could leave the host registration out of step with the expansion state; the host is now reconciled so that its final state always matches the registry, without blocking.
+- The date formatter was quadratic for long runs of equal pattern characters; it is now linear, and the pattern limit of `%time_...%` and `%server_time_...%` is 1024 bytes (was 256).
+
+### Changed
+
+- Statistic names are normalized: the dotted spelling `minecraft.custom:minecraft.play_time` (verified against a live server) is canonical and the default of `snapshot.statistics`; the colon spelling `minecraft:custom:minecraft:jump` is converted to it in the config and in `%player_statistic_<name>%`, and both spellings collapse into one entry. Names are limited to 64 bytes.
+
+### Fixed
+
+- `%player_held_item%` and `%player_held_item_amount%` answer `minecraft:air` and `0` for an empty hand instead of staying unresolved.
+
 ### Added
 
+- Player values that need the player's owner: `%player_health%`, `health_rounded`, `max_health`, `food_level`,
+  `saturation`, `level`, `exp`, `total_exp`, `current_exp`, `exp_to_level`, `exp_progress`, `air`, `fire_ticks`,
+  `is_flying`, `is_sneaking`, `is_sprinting`, `held_item_slot`, `held_item`, `held_item_amount`,
+  `statistic_<name>`, `playtime` and `playtime_formatted`. One task per player on the player's owner copies them
+  every `snapshot.player_refresh_ticks` ticks; `snapshot.statistics` lists the statistics that may be read
+  (at most 32).
 - Placeholder engine for `%identifier_params%` and `{identifier_params}`, with nested
   placeholders (`%math_{player_level}*2%`), escapes (`\%`, `\{`, `\}`), a depth limit
   (`general.max_depth`) and an output limit (`general.max_output_chars`).

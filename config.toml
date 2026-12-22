@@ -31,6 +31,14 @@ translate_colors = true
 # Player and server values that a placeholder reads are copied by a task every N ticks
 # (20 ticks are one second; 1 to 1200). Join and quit are applied at once.
 refresh_ticks = 20
+# Health, food, XP, air, flying, held item and statistics can only be read on the player's own
+# owner, so one task per player copies them every N ticks (1 to 1200). A value is at most this old.
+player_refresh_ticks = 20
+# Statistics a placeholder %player_statistic_<name>% may answer (at most 32). Write them as the
+# server accepts them, like minecraft.custom:minecraft.jump; minecraft:custom:minecraft:jump is
+# converted to that. A statistic that is not listed stays unresolved. The play time one also
+# feeds %player_playtime% and %player_playtime_formatted%.
+statistics = ["minecraft.custom:minecraft.play_time"]
 # Names of extra worlds, tried when the name of a world is not known (world, world_nether and
 # world_the_end are found by themselves).
 # world_names = ["lobby", "arena"]

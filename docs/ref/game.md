@@ -5,7 +5,7 @@ every `snapshot.refresh_ticks` ticks, 20 by default) or the clock. They never ca
 they answer on any thread. Code: `src/expansions/game/`. The index of all namespaces is
 [PLACEHOLDERS.md](../PLACEHOLDERS.md).
 
-This page lists 117 placeholders: `player` 53, `server` 17, `world` 31, `time` 16. These are exactly the
+This page lists 139 placeholders: `player` 75, `server` 17, `world` 31, `time` 16. These are exactly the
 entries `/papi info <expansion>` prints. A few more spellings are accepted; they are named in the row of the
 placeholder they belong to (aliases) or in the notes of the section.
 
@@ -17,6 +17,11 @@ placeholder they belong to (aliases) or in the notes of the section.
 * **Age** (how old the value can be):
   * `snapshot`: copied by the refresh task, so up to `snapshot.refresh_ticks` ticks old (20 ticks = 1 second
     by default).
+  * `player task`: copied by a task that runs on the player's own owner (the SDK reads health, food,
+    XP, abilities, the inventory and statistics only there), every `snapshot.player_refresh_ticks` ticks (20 by
+    default), so up to that many ticks old. A player has no such values until the task ran for the first time
+    (about one tick after the join): the placeholders stay as written until then. A read that fails keeps the
+    previous value.
   * `live`: computed from the clock on every request, never old.
   * `join`: set when the player joins and not refreshed (name, UUID) or set by an event (locale).
   * `join (file)`: read from the player's data file on a background thread right after the join. Until it
@@ -41,7 +46,7 @@ Rules for all four expansions:
 
 ## player
 
-The player the text is for. Author `soulshale`, version `1.0.0`, persistent. 53 placeholders.
+The player the text is for. Author `soulshale`, version `1.0.0`, persistent. 75 placeholders.
 
 | Placeholder | Needs | Age | Returns | Missing / unknown | Example |
 |---|---|---|---|---|---|
@@ -98,6 +103,28 @@ The player the text is for. Author `soulshale`, version `1.0.0`, persistent. 53 
 | `%player_time%` | player | snapshot | Time of day (ticks) of the player's world | Unresolved if the player's world is not in the world list | `6000` |
 | `%player_world_time_12%` | player | snapshot | Clock of the player's world, 12 hour, tick 0 is 06:00 | as `%player_time%` | `12:00 PM` |
 | `%player_world_time_24%` | player | snapshot | Clock of the player's world, 24 hour | as `%player_time%` | `12:00` |
+| `%player_health%` | player | player task | Health in hearts times two (20 is full), `format.number_decimals` decimals | Unresolved until the player's task ran once, and for NaN, infinity or a negative value | `18.50` |
+| `%player_health_rounded%` | player | player task | Health rounded to a whole number | as `%player_health%` | `19` |
+| `%player_max_health%` | player | player task | Maximum health, with decimals | as `%player_health%` | `20.00` |
+| `%player_food_level%` | player | player task | Food level, 0 to 20 | Unresolved until read and for a negative value | `17` |
+| `%player_saturation%` | player | player task | Saturation, with decimals | as `%player_health%` | `4.25` |
+| `%player_level%` | player | player task | Experience level | Unresolved until read and for a negative value | `30` |
+| `%player_exp%` | player | player task | Total experience points (same as `%player_total_exp%`) | as `%player_level%` | `1395` |
+| `%player_total_exp%` | player | player task | Total experience points | as `%player_level%` | `1395` |
+| `%player_current_exp%` | player | player task | Points gathered in the current level, from the level and the progress (Vanilla's level table) | Unresolved until read, for a negative level, a level above 1000000 or a progress that is not a number | `56` |
+| `%player_exp_to_level%` | player | player task | Points still missing for the next level | as `%player_current_exp%` | `56` |
+| `%player_exp_progress%` | player | player task | Progress to the next level, 0 to 1 (clamped), with decimals | Unresolved until read or for a progress that is not a number | `0.50` |
+| `%player_air%` | player | player task | Air in ticks (300 is full, negative while drowning) | Unresolved until read | `300` |
+| `%player_fire_ticks%` | player | player task | Ticks the player will keep burning, never below 0 | Unresolved until read | `0` |
+| `%player_is_flying%` | player | player task | yes/no word: flying now | Unresolved until read | `no` |
+| `%player_is_sneaking%` | player | player task | yes/no word: the sneak key is held | Unresolved until read | `yes` |
+| `%player_is_sprinting%` | player | player task | yes/no word | Unresolved until read | `no` |
+| `%player_held_item_slot%` | player | player task | Selected hotbar slot, 0 to 8 | Unresolved until read or for a value outside 0 to 8 | `3` |
+| `%player_held_item%` | player | player task | Item id of the main hand; `minecraft:air` for an empty hand | Unresolved until the read ran or when it failed | `minecraft:diamond_sword` |
+| `%player_held_item_amount%` | player | player task | Item count in the main hand, 0 for an empty hand | Unresolved until the read ran or when it failed | `1` |
+| `%player_statistic_<name>%` | player | player task | A statistic from the `snapshot.statistics` list, by its name in lower case (`%player_statistic_minecraft.custom:minecraft.jump%`; the colon spelling `minecraft:custom:minecraft:jump` answers the same value) | Unresolved when the name is not listed in `snapshot.statistics`, when the statistic could not be read (unknown name) or before the first read | `5` |
+| `%player_playtime%` | player | player task | Play time in whole seconds, from the statistic `minecraft.custom:minecraft.play_time` (counted in ticks) | Unresolved while that statistic is not in `snapshot.statistics` (it is by default) or not read yet | `3600` |
+| `%player_playtime_formatted%` | player | player task | The same as `1d 2h 3m 4s` (zero units skipped, `0s` for none) | as `%player_playtime%` | `1h` |
 
 Notes:
 
@@ -107,10 +134,26 @@ Notes:
 * `first_played`, `last_played` and the `*_formatted` / `*_join_date` forms come from the player's data file,
   which is read once at join on a background thread.
 
-Not available (the SDK gives no cross-thread access or no getter): health, max health, food, saturation, XP
-and level, air, flying / sneaking / sprinting / sleeping, armor and held items, potion effects, biome, light
-level, bed and compass position, IP address, client brand, whitelist and ban state, total play time and
-statistics, `has_permission` (use the permissions plugin's namespace, see [PLACEHOLDERS.md](../PLACEHOLDERS.md)),
+Statistics (`snapshot.statistics`):
+
+* Only the statistics listed in `config.toml` are read, at most 32 (invalid, duplicate and surplus entries are
+  dropped with a warning). The default list holds `minecraft.custom:minecraft.play_time`.
+* Names are normalized (lower case, at most 64 bytes, letters, digits and `_ . / -`, no empty parts). The
+  dotted scoreboard-criteria spelling `minecraft.custom:minecraft.jump` is the one verified against a live
+  server and is canonical. The colon spelling `minecraft:custom:minecraft:jump` (also
+  `minecraft:mined:minecraft:stone`) is converted to it, in the config list and in
+  `%player_statistic_<name>%`; both spellings in the list collapse into one entry (before the cap of 32) and
+  answer the same value. Any other shape is rejected. The list is read when a task starts, so `/papi reload`
+  applies a change.
+* An empty main hand answers `minecraft:air` and `0` for `%player_held_item%` and
+  `%player_held_item_amount%` (also when the SDK reports the stack as empty, as the air item, or with count
+  0); they stay unresolved only before the first read or when reading the slot failed.
+* A statistic is read once per period for every online player: keep the list short.
+* The task restarts after a respawn. If it ever stops writing (the entity it ran for is gone), the snapshot
+  refresh restarts it after about ten seconds.
+
+Not available (the SDK gives no cross-thread access or no getter): sleeping, armor, potion effects, biome, light
+level, bed and compass position, IP address, client brand, whitelist and ban state, `has_permission` (use the permissions plugin's namespace, see [PLACEHOLDERS.md](../PLACEHOLDERS.md)),
 `custom_name`, `list_name`.
 
 ## server
@@ -137,7 +180,7 @@ Needs no player. Author `soulshale`, version `1.0.0`, persistent. 17 placeholder
 | `%server_started%` | - | join | The moment this plugin started, formatted | Always resolves | `2026-12-21 16:58:59` |
 | `%server_started_ms%` | - | join | The same, epoch milliseconds | Always resolves | `1797872339000` |
 | `%server_time%` | - | live | Now, in `format.date_format` | Always resolves | `2026-12-22 18:00:00` |
-| `%server_time_<pattern>%` | - | live | Now with a pattern (at most 256 bytes). `%server_time_HH:mm%` gives `18:00`. `%server_time_dd.MM.yyyy%` gives `22.12.2026` | Unresolved for a pattern over 256 bytes. Any other text is formatted as a pattern (letters without a token print themselves) | `18:00` |
+| `%server_time_<pattern>%` | - | live | Now with a pattern (at most 1024 bytes). `%server_time_HH:mm%` gives `18:00`. `%server_time_dd.MM.yyyy%` gives `22.12.2026` | Unresolved for a pattern over 256 bytes. Any other text is formatted as a pattern (letters without a token print themselves) | `18:00` |
 
 The colour thresholds are constants in `src/expansions/game/server.rs`. "Uptime" and "started" are the age of
 this plugin, not of the server process.
@@ -228,7 +271,7 @@ the last rows). Author `soulshale`, version `1.0.0`, persistent. 16 placeholders
 | `%time_utc_<pattern>%` | Now in UTC with a pattern. Unresolved if the pattern has no date token | `%time_utc_HH:mm%` gives `18:00` |
 | `%time_<pattern>%` | Now with a pattern. Case matters (`MM` month, `mm` minute) | `%time_dd.MM.yyyy%` gives `22.12.2026` |
 
-Pattern rules: a pattern is at most 256 bytes (also for `%server_time_<pattern>%`) and needs at least one date
+Pattern rules: a pattern is at most 1024 bytes (also for `%server_time_<pattern>%`) and needs at least one date
 token (`y M d E H m s S`) or quoted text, so a typo such as `%time_qrz%` stays unresolved. The fixed keywords
 (`now`, `date`, ...) win over a pattern of the same name. A pattern may contain `_`:
 `%time_'Day'_dd%` gives `Day_22`. Month names (`MMM`) and weekday names (`EEE`) are English.

@@ -14,10 +14,10 @@
 //! nothing; it never takes the server down.
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard, TryLockError};
 
 use soulshale_plugin::Uuid;
 
@@ -214,6 +214,13 @@ struct Inner {
     bridge: RwLock<Option<Arc<dyn Bridge>>>,
     fallback: RwLock<Option<Fallback>>,
     log: RwLock<Option<ErrorLog>>,
+    /// The namespaces attached to the host bridge. The lock is the bridge lock: whoever holds
+    /// it is the only one talking to the host. It is only ever taken with `try_lock` (see
+    /// [`Registry::sync_bridge`]) except in [`Registry::set_bridge`], and never while an
+    /// expansion runs, so a provider that mutates the registry cannot deadlock on it.
+    bridged: Mutex<BTreeSet<String>>,
+    /// Set after every change of `entries`; cleared by the thread that reconciles the host.
+    dirty: AtomicBool,
 }
 
 fn read<T>(lock: &RwLock<T>) -> RwLockReadGuard<'_, T> {
@@ -246,6 +253,8 @@ impl Registry {
             bridge: RwLock::default(),
             fallback: RwLock::default(),
             log: RwLock::default(),
+            bridged: Mutex::default(),
+            dirty: AtomicBool::new(false),
         }))
     }
 
@@ -253,12 +262,13 @@ impl Registry {
 
     /// Sets the host bridge. Expansions registered before are attached now.
     pub fn set_bridge(&self, bridge: Arc<dyn Bridge>) {
-        *write(&self.0.bridge) = Some(bridge);
-        for info in self.list() {
-            if info.enabled {
-                self.attach(&info.identifier);
-            }
+        {
+            let mut bridged = self.0.bridged.lock().unwrap_or_else(|e| e.into_inner());
+            *write(&self.0.bridge) = Some(bridge);
+            // A new bridge knows none of our namespaces.
+            bridged.clear();
         }
+        self.sync_bridge();
     }
 
     /// Sets what unknown namespaces are asked.
@@ -279,17 +289,54 @@ impl Registry {
         }
     }
 
-    fn attach(&self, identifier: &str) {
-        let bridge = read(&self.0.bridge).clone();
-        if let Some(bridge) = bridge {
-            bridge.attach(self, identifier);
+    /// Brings the host in line with the entries: every enabled namespace attached, every
+    /// other one detached. The final host state always equals the final entry state.
+    ///
+    /// Every mutation calls this after it changed `entries` (and dropped that lock). The
+    /// thread that gets the bridge lock reconciles until nobody marked the state dirty again;
+    /// a thread that does not get it returns at once, because the holder will see its dirty
+    /// mark. Nobody ever waits for the bridge lock, so a host that waits for an in-flight
+    /// provider while we call it, a provider that registers or removes expansions, and a
+    /// bridge that calls back into the registry cannot deadlock (the same thread fails
+    /// `try_lock` and leaves the work to the outer call).
+    fn sync_bridge(&self) {
+        self.0.dirty.store(true, Ordering::SeqCst);
+        loop {
+            let mut bridged = match self.0.bridged.try_lock() {
+                Ok(guard) => guard,
+                Err(TryLockError::Poisoned(e)) => e.into_inner(),
+                Err(TryLockError::WouldBlock) => return,
+            };
+            while self.0.dirty.swap(false, Ordering::SeqCst) {
+                self.reconcile(&mut bridged);
+            }
+            drop(bridged);
+            // A mutation may have marked the state between the last check and the unlock,
+            // when its own `try_lock` failed: pick it up.
+            if !self.0.dirty.load(Ordering::SeqCst) {
+                return;
+            }
         }
     }
 
-    fn detach(&self, identifier: &str) {
-        let bridge = read(&self.0.bridge).clone();
-        if let Some(bridge) = bridge {
-            bridge.detach(identifier);
+    fn reconcile(&self, bridged: &mut BTreeSet<String>) {
+        let Some(bridge) = read(&self.0.bridge).clone() else {
+            return;
+        };
+        let wanted: BTreeSet<String> = read(&self.0.entries)
+            .iter()
+            .filter(|(_, e)| e.enabled)
+            .map(|(id, _)| id.clone())
+            .collect();
+        let stale: Vec<String> = bridged.difference(&wanted).cloned().collect();
+        for id in stale {
+            bridged.remove(&id);
+            bridge.detach(&id);
+        }
+        for id in wanted {
+            if bridged.insert(id.clone()) {
+                bridge.attach(self, &id);
+            }
         }
     }
 
@@ -346,11 +393,7 @@ impl Registry {
                 },
             );
         }
-        if enabled {
-            self.attach(&identifier);
-        } else {
-            self.detach(&identifier);
-        }
+        self.sync_bridge();
         Ok(())
     }
 
@@ -359,18 +402,15 @@ impl Registry {
         let identifier = identifier.to_ascii_lowercase();
         let removed = write(&self.0.entries).remove(&identifier).is_some();
         if removed {
-            self.detach(&identifier);
+            self.sync_bridge();
         }
         removed
     }
 
     /// Removes every expansion (the plugin is disabling).
     pub fn clear(&self) {
-        let ids: Vec<String> = read(&self.0.entries).keys().cloned().collect();
         write(&self.0.entries).clear();
-        for id in ids {
-            self.detach(&id);
-        }
+        self.sync_bridge();
     }
 
     /// Removes the expansions that do not [`persist`](Expansion::persist); returns their
@@ -402,11 +442,7 @@ impl Registry {
             }
         };
         if changed {
-            if enabled {
-                self.attach(&identifier);
-            } else {
-                self.detach(&identifier);
-            }
+            self.sync_bridge();
         }
         changed
     }
@@ -995,6 +1031,170 @@ mod tests {
             log,
             ["+early", "+late", "-late", "+late", "-early", "-late"]
         );
+    }
+
+    /// A host model: the set of attached namespaces, with a check that calls never overlap.
+    #[derive(Default)]
+    struct FakeHost {
+        attached: Mutex<BTreeSet<String>>,
+        busy: AtomicBool,
+        calls: std::sync::atomic::AtomicUsize,
+    }
+
+    impl FakeHost {
+        fn enter(&self) {
+            assert!(
+                !self.busy.swap(true, Ordering::SeqCst),
+                "two threads talk to the host at once"
+            );
+            self.calls.fetch_add(1, Ordering::SeqCst);
+        }
+        fn leave(&self) {
+            self.busy.store(false, Ordering::SeqCst);
+        }
+    }
+
+    impl Bridge for FakeHost {
+        fn attach(&self, _: &Registry, id: &str) {
+            self.enter();
+            std::thread::yield_now();
+            self.attached.lock().unwrap().insert(id.to_owned());
+            self.leave();
+        }
+        fn detach(&self, id: &str) {
+            self.enter();
+            std::thread::yield_now();
+            self.attached.lock().unwrap().remove(id);
+            self.leave();
+        }
+    }
+
+    fn enabled_ids(r: &Registry) -> BTreeSet<String> {
+        r.list()
+            .into_iter()
+            .filter(|i| i.enabled)
+            .map(|i| i.identifier)
+            .collect()
+    }
+
+    #[test]
+    fn threads_toggling_one_namespace_leave_the_host_in_step() {
+        for round in 0..20 {
+            let r = registry();
+            let host = Arc::new(FakeHost::default());
+            r.set_bridge(host.clone());
+            r.register(fake("shared", |_, _| Some("x".into())), "t")
+                .unwrap();
+            let threads: Vec<_> = (0..6)
+                .map(|n| {
+                    let r = r.clone();
+                    std::thread::spawn(move || {
+                        for i in 0..500 {
+                            match (n + i) % 4 {
+                                0 => {
+                                    r.set_enabled("shared", false);
+                                }
+                                1 => {
+                                    r.set_enabled("shared", true);
+                                }
+                                2 => {
+                                    let _ = r.register(fake("shared", |_, _| None), "t");
+                                }
+                                _ => {
+                                    r.unregister("shared");
+                                }
+                            }
+                            // The registry stays usable while others mutate it.
+                            let _ = r.value("shared", "", None);
+                        }
+                    })
+                })
+                .collect();
+            for t in threads {
+                t.join().unwrap();
+            }
+            assert_eq!(
+                *host.attached.lock().unwrap(),
+                enabled_ids(&r),
+                "round {round}"
+            );
+            // Whatever the last state was, one more full cycle ends in step too.
+            r.register(fake("shared", |_, _| None), "t").ok();
+            r.set_enabled("shared", true);
+            assert!(host.attached.lock().unwrap().contains("shared"));
+            r.clear();
+            assert!(host.attached.lock().unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_bridge_that_calls_back_into_the_registry_does_not_deadlock() {
+        struct Reentrant(Mutex<BTreeSet<String>>);
+        impl Bridge for Reentrant {
+            fn attach(&self, r: &Registry, id: &str) {
+                self.0.lock().unwrap().insert(id.to_owned());
+                if id == "a" {
+                    // Registering from inside the host call: handled by the outer call.
+                    r.register(fake("b", |_, _| None), "t").unwrap();
+                }
+            }
+            fn detach(&self, id: &str) {
+                self.0.lock().unwrap().remove(id);
+            }
+        }
+        let r = registry();
+        let host = Arc::new(Reentrant(Mutex::default()));
+        r.set_bridge(host.clone());
+        r.register(fake("a", |_, _| None), "t").unwrap();
+        assert_eq!(*host.0.lock().unwrap(), enabled_ids(&r));
+        assert!(r.contains("b"));
+        assert_eq!(host.0.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_host_that_waits_for_an_in_flight_provider_does_not_deadlock() {
+        use std::sync::OnceLock;
+
+        // The host's detach waits for a provider running on another thread, as a real host
+        // waiting for in-flight providers would; the provider changes the registry.
+        #[derive(Default)]
+        struct Waiting {
+            attached: Mutex<BTreeSet<String>>,
+            registry: OnceLock<Registry>,
+        }
+        impl Bridge for Waiting {
+            fn attach(&self, r: &Registry, id: &str) {
+                let _ = self.registry.set(r.clone());
+                self.attached.lock().unwrap().insert(id.to_owned());
+            }
+            fn detach(&self, id: &str) {
+                self.attached.lock().unwrap().remove(id);
+                if id == "x" {
+                    let r = self.registry.get().unwrap().clone();
+                    let provider = std::thread::spawn(move || r.value("p", "", None));
+                    // join() would hang forever if the provider blocked on the bridge lock.
+                    assert_eq!(provider.join().unwrap().as_deref(), Some("ok"));
+                }
+            }
+        }
+        let r = registry();
+        let host = Arc::new(Waiting::default());
+        r.set_bridge(host.clone());
+        let inner = r.clone();
+        r.register(
+            fake("p", move |_, _| {
+                inner.register(fake("q", |_, _| None), "t").unwrap();
+                inner.set_enabled("q", false);
+                inner.set_enabled("q", true);
+                Some("ok".into())
+            }),
+            "t",
+        )
+        .unwrap();
+        r.register(fake("x", |_, _| None), "t").unwrap();
+        assert!(r.unregister("x"));
+        assert!(r.contains("q") && !r.contains("x"));
+        assert_eq!(*host.attached.lock().unwrap(), enabled_ids(&r));
     }
 
     #[test]

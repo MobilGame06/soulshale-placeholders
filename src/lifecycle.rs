@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use soulshale_plugin::abi::worlds::world_flag;
 use soulshale_plugin::scheduler::{self, TaskId};
@@ -16,8 +16,9 @@ use soulshale_plugin::{
 
 use crate::engine::Registry;
 use crate::engine::expansion::now_ms;
+use crate::settings::normalize_statistic;
 use crate::snapshot::{
-    PlayerData, ServerData, Snapshot, Weather, WorldData, dimension_of_environment,
+    LiveData, PlayerData, ServerData, Snapshot, Weather, WorldData, dimension_of_environment,
 };
 use crate::state::{Placeholders, lock};
 
@@ -32,6 +33,123 @@ pub struct Refresher {
     /// The server's protocol number, read once and cached (never read inside a placeholder).
     protocol: OnceLock<i32>,
     started_ms: i64,
+    /// The per-player tasks that read health, food, XP and statistics on the player's owner:
+    /// the task and when it was started (milliseconds).
+    player_tasks: Mutex<HashMap<u128, (TaskId, i64)>>,
+}
+
+/// A player's task is restarted when it has not written for this many periods (it ended with
+/// the old entity, for example after a respawn) ...
+const STALE_PERIODS: u64 = 5;
+/// ... but never sooner than this many milliseconds.
+const STALE_MIN_MS: i64 = 10_000;
+
+/// Whether a player's task looks dead: it has written nothing for a while after it started.
+/// Pure, so it is tested without a server.
+pub fn task_is_stale(
+    started_ms: i64,
+    last_write_ms: Option<i64>,
+    now_ms: i64,
+    period_ticks: u64,
+) -> bool {
+    let period_ms = i64::try_from(period_ticks.saturating_mul(50)).unwrap_or(i64::MAX);
+    let limit = period_ms
+        .saturating_mul(STALE_PERIODS as i64)
+        .max(STALE_MIN_MS);
+    let last = last_write_ms.unwrap_or(0).max(started_ms);
+    now_ms.saturating_sub(last) > limit
+}
+
+/// Combines a fresh read with the previous values: a failed read (`None`) keeps the old value,
+/// and a statistic keeps its old value only while it is still configured.
+pub fn merge_live(mut fresh: LiveData, old: Option<&LiveData>, configured: &[String]) -> LiveData {
+    let Some(old) = old else {
+        return fresh;
+    };
+    macro_rules! keep {
+        ($($field:ident),*) => { $( if fresh.$field.is_none() { fresh.$field.clone_from(&old.$field); } )* };
+    }
+    keep!(
+        health,
+        max_health,
+        food,
+        saturation,
+        xp_level,
+        xp_progress,
+        xp_total,
+        air,
+        fire_ticks,
+        flying,
+        sneaking,
+        sprinting,
+        selected_slot,
+        held_item,
+        held_amount
+    );
+    for name in configured {
+        if !fresh.statistics.contains_key(name)
+            && let Some(value) = old.statistics.get(name)
+        {
+            fresh.statistics.insert(name.clone(), *value);
+        }
+    }
+    fresh
+}
+
+/// The main-hand values from a successfully read slot: an empty hand answers `minecraft:air`
+/// and 0, whether the SDK flags the stack as empty, names the air item, counts 0 or fails to
+/// describe the stack at all. Otherwise a value that could not be read stays `None`.
+pub fn held_from(
+    empty: bool,
+    kind: Option<String>,
+    count: Option<u32>,
+) -> (Option<String>, Option<u32>) {
+    let air = empty
+        || count == Some(0)
+        || kind.as_deref() == Some("minecraft:air")
+        || (kind.is_none() && count.is_none());
+    if air {
+        (Some("minecraft:air".to_owned()), Some(0))
+    } else {
+        (kind, count)
+    }
+}
+
+/// Reads one player on its owner. Every failed read leaves the field `None`.
+fn read_live(ctx: &Ctx<'_>, uuid: Uuid, statistics: &[String], now: i64) -> LiveData {
+    let player = ctx.player(uuid);
+    let mut live = LiveData {
+        health: player.health().ok(),
+        max_health: player.max_health().ok(),
+        food: player.food().ok(),
+        saturation: player.saturation().ok(),
+        xp_level: player.xp_level().ok(),
+        xp_progress: player.xp_progress().ok(),
+        xp_total: player.xp_total().ok(),
+        air: player.air().ok(),
+        fire_ticks: player.fire_ticks().ok(),
+        flying: player.flying().ok(),
+        sneaking: player.sneaking().ok(),
+        sprinting: player.sprinting().ok(),
+        selected_slot: player.selected_slot().ok(),
+        updated_ms: now,
+        ..LiveData::default()
+    };
+    // The slot names are those of `/item`: `weapon.mainhand` is the hand.
+    if let Ok(stack) = player
+        .slot("weapon.mainhand")
+        .or_else(|_| player.slot("mainhand"))
+    {
+        let kind = stack.kind().and_then(|k| k.name()).ok();
+        let count = stack.count().ok();
+        (live.held_item, live.held_amount) = held_from(stack.is_empty(), kind, count);
+    }
+    for name in statistics {
+        if let Ok(value) = player.statistic(name) {
+            live.statistics.insert(name.clone(), value);
+        }
+    }
+    live
 }
 
 impl Refresher {
@@ -43,6 +161,89 @@ impl Refresher {
             level: OnceLock::new(),
             protocol: OnceLock::new(),
             started_ms: now_ms(),
+            player_tasks: Mutex::default(),
+        }
+    }
+
+    /// Starts (or restarts) the task that reads one player's live values every
+    /// `snapshot.player_refresh_ticks` on the player's owner. The task follows the entity into
+    /// other worlds and ends when it is removed. A failure is only logged in debug: the next
+    /// refresh tries again.
+    pub fn start_player_task(&self, uuid: Uuid) {
+        self.stop_player_task(uuid);
+        let settings = self.registry.settings();
+        let period = settings.snapshot.player_refresh_ticks.clamp(1, 1200);
+        let statistics: Arc<Vec<String>> = Arc::new(
+            settings
+                .snapshot
+                .statistics
+                .iter()
+                .filter_map(|n| normalize_statistic(n))
+                .collect(),
+        );
+        let snapshot = self.snapshot.clone();
+        let task = scheduler::every(Owner::of_entity(uuid), 1, period, move |ctx: &Ctx<'_>| {
+            let now = now_ms();
+            // Read first, lock afterwards: the snapshot is never held while the SDK works.
+            let fresh = read_live(ctx, uuid, &statistics, now);
+            let old = snapshot.player(uuid).and_then(|p| p.live);
+            snapshot.set_live(uuid, merge_live(fresh, old.as_ref(), &statistics));
+            Ok(())
+        });
+        match task {
+            Ok(id) => {
+                lock(&self.player_tasks).insert(uuid.to_u128(), (id, now_ms()));
+            }
+            Err(error) => {
+                soulshale_plugin::debug!("could not start the player task: {error}");
+            }
+        }
+    }
+
+    /// Stops and forgets the task of a player.
+    pub fn stop_player_task(&self, uuid: Uuid) {
+        let task = lock(&self.player_tasks).remove(&uuid.to_u128());
+        if let Some((id, _)) = task {
+            let _ = id.cancel();
+        }
+    }
+
+    /// Stops every player task.
+    pub fn stop_all_player_tasks(&self) {
+        let tasks: Vec<_> = lock(&self.player_tasks).drain().collect();
+        for (_, (id, _)) in tasks {
+            let _ = id.cancel();
+        }
+    }
+
+    /// Restarts the task of every online player (after a reload changed the period or the
+    /// statistics, and at enable).
+    pub fn restart_player_tasks(&self) {
+        self.stop_all_player_tasks();
+        for player in self.snapshot.players() {
+            self.start_player_task(player.uuid);
+        }
+    }
+
+    /// Starts tasks for players that have none and restarts those that stopped writing.
+    fn heal_player_tasks(&self, online: &[PlayerData], now: i64) {
+        let period = self.registry.settings().snapshot.player_refresh_ticks;
+        for player in online {
+            let started = lock(&self.player_tasks)
+                .get(&player.id())
+                .map(|(_, started)| *started);
+            let needs = match started {
+                None => true,
+                Some(started) => task_is_stale(
+                    started,
+                    player.live.as_ref().map(|l| l.updated_ms),
+                    now,
+                    period,
+                ),
+            };
+            if needs {
+                self.start_player_task(player.uuid);
+            }
         }
     }
 
@@ -175,6 +376,8 @@ impl Refresher {
         }
         self.snapshot.set_worlds(worlds);
         self.snapshot.apply_players(live, started);
+        let current = self.snapshot.players();
+        self.heal_player_tasks(&current, now_ms());
     }
 
     /// Reads one player now (after it joined).
@@ -224,11 +427,19 @@ pub fn register_events(
         this.snapshot
             .upsert_player(PlayerData::new(uuid, e.name(), now_ms()));
         this.refresher.refresh_player(uuid);
+        this.refresher.start_player_task(uuid);
         load_play_times(this.snapshot.clone(), uuid);
         Ok(())
     })?;
     load.on::<event::PlayerLeave>().handle(|this, _, e| {
+        this.refresher.stop_player_task(e.player());
         this.snapshot.remove_player(e.player());
+        Ok(())
+    })?;
+    // A respawn may replace the entity and end its task: start a fresh one. (A world change
+    // keeps the entity and its owner follows it, so only a respawn needs this.)
+    load.on::<event::PlayerRespawn>().handle(|this, _, e| {
+        this.refresher.start_player_task(e.player());
         Ok(())
     })?;
     load.on::<event::PlayerLocaleChange>()
@@ -279,6 +490,7 @@ impl Placeholders {
     /// Starts the refresh task (after stopping a running one).
     pub fn start_refresh(&self) -> Result<()> {
         self.stop_refresh();
+        self.refresher.restart_player_tasks();
         let ticks = self.registry.settings().snapshot.refresh_ticks;
         let refresher = self.refresher.clone();
         let id = scheduler::every(Owner::Global, 1, ticks, move |_: &Ctx<'_>| {
@@ -293,6 +505,7 @@ impl Placeholders {
 
     /// Stops the refresh task.
     pub fn stop_refresh(&self) {
+        self.refresher.stop_all_player_tasks();
         let task: Option<TaskId> = lock(&self.task).take();
         if let Some(task) = task {
             let _ = task.cancel();
@@ -328,5 +541,78 @@ impl Placeholders {
             expansions: self.registry.len(),
             warnings,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn an_empty_hand_is_air_and_zero() {
+        let air = (Some("minecraft:air".to_owned()), Some(0));
+        assert_eq!(held_from(true, None, None), air);
+        assert_eq!(
+            held_from(true, Some("minecraft:stone".into()), Some(3)),
+            air
+        );
+        assert_eq!(held_from(false, Some("minecraft:air".into()), Some(1)), air);
+        assert_eq!(
+            held_from(false, Some("minecraft:stone".into()), Some(0)),
+            air
+        );
+        assert_eq!(held_from(false, None, None), air);
+        assert_eq!(
+            held_from(false, Some("minecraft:stone".into()), Some(3)),
+            (Some("minecraft:stone".to_owned()), Some(3))
+        );
+        assert_eq!(
+            held_from(false, Some("minecraft:stone".into()), None),
+            (Some("minecraft:stone".to_owned()), None)
+        );
+    }
+
+    use super::*;
+
+    #[test]
+    fn a_task_is_stale_only_after_several_periods_and_the_minimum() {
+        // Period 20 ticks = 1 s: the limit is the 10 s minimum.
+        assert!(!task_is_stale(0, None, 10_000, 20));
+        assert!(task_is_stale(0, None, 10_001, 20));
+        // Writes keep it alive; the start counts when nothing was written.
+        assert!(!task_is_stale(0, Some(50_000), 55_000, 20));
+        assert!(!task_is_stale(60_000, None, 65_000, 20));
+        // Period 1200 ticks = 60 s: five periods.
+        assert!(!task_is_stale(0, Some(0), 300_000, 1200));
+        assert!(task_is_stale(0, Some(0), 300_001, 1200));
+        // A clock that went backwards or extreme periods never panic.
+        assert!(!task_is_stale(100, Some(200), 0, 20));
+        let _ = task_is_stale(i64::MIN, Some(i64::MAX), i64::MIN, u64::MAX);
+    }
+
+    #[test]
+    fn a_failed_read_keeps_the_old_value() {
+        let old = LiveData {
+            health: Some(10.0),
+            food: Some(3),
+            held_item: Some("minecraft:stone".into()),
+            statistics: [("a".to_owned(), 1), ("gone".to_owned(), 2)].into(),
+            updated_ms: 1,
+            ..LiveData::default()
+        };
+        let fresh = LiveData {
+            health: Some(5.0),
+            statistics: [("b".to_owned(), 9)].into(),
+            updated_ms: 2,
+            ..LiveData::default()
+        };
+        let configured = vec!["a".to_owned(), "b".to_owned()];
+        let merged = merge_live(fresh.clone(), Some(&old), &configured);
+        assert_eq!(merged.health, Some(5.0));
+        assert_eq!(merged.food, Some(3));
+        assert_eq!(merged.held_item.as_deref(), Some("minecraft:stone"));
+        assert_eq!(merged.updated_ms, 2);
+        assert_eq!(merged.statistics.get("a"), Some(&1));
+        assert_eq!(merged.statistics.get("b"), Some(&9));
+        assert!(!merged.statistics.contains_key("gone"));
+        assert_eq!(merge_live(fresh.clone(), None, &configured), fresh);
     }
 }

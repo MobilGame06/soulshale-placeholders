@@ -130,6 +130,8 @@ Wrong types and unknown values never stop the plugin: the default is used and a 
 | `format.number_decimals` | integer | `2` | 0 to 10 | Fractional digits of numbers (TPS, coordinates, distance, ...) |
 | `format.translate_colors` | boolean | `true` | | Turn `&` codes (`&a`, `&#ff8800`) into colours in the text API and `/papi parse` |
 | `snapshot.refresh_ticks` | integer | `20` | 1 to 1200 | Ticks between refreshes of the player and server snapshot (20 ticks are one second). Join and quit are applied at once |
+| `snapshot.player_refresh_ticks` | integer | `20` | 1 to 1200 | Ticks between reads of one player's health, food, XP, air, flying, held item and statistics. The SDK reads them only on the player's own owner, so one task per player does it |
+| `snapshot.statistics` | list of strings | `["minecraft.custom:minecraft.play_time"]` | up to 32 names | Statistics `%player_statistic_<name>%` may answer, written like `minecraft.custom:minecraft.jump` (verified against a live server); the colon spelling `minecraft:custom:minecraft:jump` is converted to it and both collapse into one entry; one that is not listed stays unresolved. The play-time one also feeds `%player_playtime%`. Invalid entries warn and are dropped |
 | `snapshot.world_names` | list of strings | not set | | Extra world names to try when a world's name is unknown (`world`, `world_nether` and `world_the_end` are found by themselves, based on `level-name`) |
 | `server.version_name` | string | `""` | up to 64 characters, no control characters | Overrides `%server_version%`. Empty uses the table of verified protocol numbers (the SDK has no version getter). An invalid value warns and is ignored |
 | `expansions.disabled` | list of strings | `[]` | built-in identifiers | Expansions to switch off, for example `["random"]`. A switched-off expansion answers nothing and its namespace is not registered with the host, so another plugin may provide it |
@@ -204,11 +206,11 @@ Output and safety:
 
 ## Expansions
 
-17 built-in expansions with 229 listed placeholders (plus your own `custom` entries). The index of all namespaces, including `perms` of `soulshale-perms`, is [docs/PLACEHOLDERS.md](docs/PLACEHOLDERS.md); the full placeholder tables are in the reference pages.
+17 built-in expansions with 251 listed placeholders (plus your own `custom` entries). The index of all namespaces, including `perms` of `soulshale-perms`, is [docs/PLACEHOLDERS.md](docs/PLACEHOLDERS.md); the full placeholder tables are in the reference pages.
 
 | Group | Expansion | Placeholders | What it answers | Reference |
 |---|---|---|---|---|
-| game | `player` | 53 | Name, UUID, ping, game mode, world, coordinates, facing, op state, locale, join and session times | [game](docs/ref/game.md) |
+| game | `player` | 75 | Name, UUID, ping, game mode, world, coordinates, facing, op state, locale, join and session times, health, food, XP, air, held item, statistics, play time | [game](docs/ref/game.md) |
 | game | `server` | 17 | Players online, slots, TPS, MSPT, tick counter, uptime, server time | [game](docs/ref/game.md) |
 | game | `world` | 31 | World list and per-world time, weather, environment, day or night, player count | [game](docs/ref/game.md) |
 | game | `time` | 16 | Current date and time parts, Unix time, custom date patterns | [game](docs/ref/game.md) |
@@ -490,6 +492,11 @@ the data every `snapshot.refresh_ticks` ticks (default 20, one second); join and
 at once. A value can therefore be as old as `refresh_ticks`. Lower the number for fresher values at
 a small cost.
 
+Health, food, XP, air, flying, held item and statistics can only be read on the player's own owner. One
+repeating task per player (started at join, stopped at quit, restarted after a respawn) copies them every
+`snapshot.player_refresh_ticks` ticks (default 20); the cost grows with the number of players and the length of
+`snapshot.statistics`. Until its first run those placeholders stay as written.
+
 Everything else (math, string, formatter, `custom`, `rel`, `playerlist`) is computed on request
 from parameters and the snapshot, without file or network access. A panic inside an expansion is
 caught: it answers nothing, and the first time is logged.
@@ -508,7 +515,8 @@ permissions plugin's own namespace for permission checks.
   players: relational placeholders, `playerlist`, `parseother` across real players, `bcparse` to
   many players, the load of many placeholders per second, and economy providers.
 - Unit tests cover the engine, the util expansions and the data expansions.
-- Values are up to `snapshot.refresh_ticks` old.
+- Values are up to `snapshot.refresh_ticks` old (health, food, XP, held item and statistics: up to
+  `snapshot.player_refresh_ticks`).
 - `%server_motd%` never resolves (the host provides no getter).
 - `%server_version%` comes from a table of verified protocol numbers plus the `server.version_name` override, because the SDK has no version getter (it answers `unknown` otherwise). `%player_displayname%` equals the player name because the SDK has no display name getter.
 - No `%permission_has_<node>%`: the check needs a player handle and

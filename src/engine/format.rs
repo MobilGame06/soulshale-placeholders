@@ -229,8 +229,9 @@ pub fn date(epoch_ms: i64, pattern: &str, offset_minutes: i32) -> String {
         in_day % 1000,
     );
     let chars: Vec<char> = pattern.chars().collect();
-    let mut out = String::new();
+    let mut out = String::with_capacity(pattern.len() + 16);
     let mut i = 0;
+    let mut run_end = 0;
     while i < chars.len() {
         let c = chars[i];
         if c == '\'' {
@@ -255,7 +256,12 @@ pub fn date(epoch_ms: i64, pattern: &str, offset_minutes: i32) -> String {
             i += 1;
             continue;
         }
-        let run = chars[i..].iter().take_while(|&&x| x == c).count();
+        // The run of equal characters is measured once, when it starts; later steps inside
+        // the same run reuse its end, so a long run costs a single scan.
+        if i >= run_end {
+            run_end = i + chars[i..].iter().take_while(|&&x| x == c).count();
+        }
+        let run = run_end - i;
         let rendered = match (c, run) {
             ('y', 4..) => Some((4, format!("{year:04}"))),
             ('y', 2..=3) => Some((2, format!("{:02}", year.rem_euclid(100)))),
@@ -449,6 +455,28 @@ mod tests {
             "1969-12-31 23:59:59 999"
         );
         assert!(date(i64::MAX, "yyyy", 60).len() >= 4);
+    }
+
+    #[test]
+    fn long_runs_of_equal_characters_are_linear() {
+        let one_mib = 1 << 20;
+        for c in ['y', 'M', 'd', 'x', 'S', 'E', 'H', 'm', 's'] {
+            let pattern: String = std::iter::repeat_n(c, one_mib).collect();
+            let started = std::time::Instant::now();
+            let out = date(0, &pattern, 0);
+            let took = started.elapsed();
+            assert!(took.as_millis() < 500, "{c}: {took:?}");
+            // Output stays within a small multiple of the pattern.
+            assert!(out.len() <= pattern.len() * 2, "{c}: {}", out.len());
+        }
+    }
+
+    #[test]
+    fn runs_split_into_tokens_as_before() {
+        assert_eq!(date(0, "yyyyyy", 0), "197070");
+        assert_eq!(date(0, "yyyyyyy", 0), "197070y");
+        assert_eq!(date(0, "MMMMM", 0), "Jan01");
+        assert_eq!(date(0, "xxxx", 0), "xxxx");
     }
 
     #[test]

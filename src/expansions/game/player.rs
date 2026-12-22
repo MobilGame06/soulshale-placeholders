@@ -2,6 +2,7 @@
 
 use super::{AUTHOR, VERSION, after_key, clock_12, clock_24, listing};
 use crate::engine::{Context, Expansion, format};
+use crate::settings::{PLAY_TIME_STATISTIC, normalize_statistic};
 
 /// Ping up to this value (ms) is green in `colored_ping`.
 pub const PING_GOOD_MS: i32 = 75;
@@ -64,7 +65,64 @@ const KEYS: &[&str] = &[
     "time",
     "world_time_12",
     "world_time_24",
+    "health",
+    "health_rounded",
+    "max_health",
+    "food_level",
+    "saturation",
+    "level",
+    "exp",
+    "total_exp",
+    "current_exp",
+    "exp_to_level",
+    "exp_progress",
+    "air",
+    "fire_ticks",
+    "is_flying",
+    "is_sneaking",
+    "is_sprinting",
+    "held_item_slot",
+    "held_item",
+    "held_item_amount",
+    "statistic_<name>",
+    "playtime",
+    "playtime_formatted",
 ];
+
+/// The largest level `exp_to_level` and `current_exp` compute for (a bigger one is a bad read).
+const MAX_XP_LEVEL: i64 = 1_000_000;
+
+/// Experience points needed to go from `level` to `level + 1` (Vanilla's formula).
+fn xp_for_next_level(level: i64) -> Option<i64> {
+    match level {
+        0..=15 => Some(2 * level + 7),
+        16..=30 => Some(5 * level - 38),
+        31..=MAX_XP_LEVEL => Some(9 * level - 158),
+        _ => None,
+    }
+}
+
+/// `(points gathered in the current level, points still missing for the next level)`.
+fn xp_in_level(level: i64, progress: f64) -> Option<(i64, i64)> {
+    if !progress.is_finite() {
+        return None;
+    }
+    let needed = xp_for_next_level(level)?;
+    let have = ((progress.clamp(0.0, 1.0) * needed as f64).round() as i64).clamp(0, needed);
+    Some((have, needed - have))
+}
+
+/// A health-like value: finite and not negative.
+fn non_negative(v: f64) -> Option<f64> {
+    (v.is_finite() && v >= 0.0).then_some(v)
+}
+
+/// The playtime statistic in ticks, under its canonical name.
+fn play_ticks(live: &crate::snapshot::LiveData) -> Option<i64> {
+    live.statistics
+        .get(PLAY_TIME_STATISTIC)
+        .map(|v| i64::from((*v).max(0)))
+}
 
 /// `%player_...%`.
 pub struct PlayerExpansion;
@@ -114,6 +172,11 @@ impl Expansion for PlayerExpansion {
                 .map(|w| w.time)
         };
         let session_ms = || cx.now_ms().saturating_sub(p.joined_at_ms).max(0);
+        let live = || p.live.as_ref();
+        if let Some(name) = after_key(&key, "statistic") {
+            let name = normalize_statistic(name)?;
+            return live()?.statistics.get(&name).map(i32::to_string);
+        }
         let out = match key.as_str() {
             "name" => p.name.clone(),
             "displayname" | "display_name" => p.display_name.clone(),
@@ -172,6 +235,43 @@ impl Expansion for PlayerExpansion {
             "time" => world_ticks()?.to_string(),
             "world_time_12" => clock_12(world_ticks()?),
             "world_time_24" => clock_24(world_ticks()?),
+            "health" => finite(non_negative(live()?.health?)?, decimals)?,
+            "health_rounded" => {
+                non_negative(live()?.health?).map(|h| (h.round() as i64).to_string())?
+            }
+            "max_health" => finite(non_negative(live()?.max_health?)?, decimals)?,
+            "food_level" => live()?.food.filter(|v| *v >= 0)?.to_string(),
+            "saturation" => finite(non_negative(live()?.saturation?)?, decimals)?,
+            "level" => live()?.xp_level.filter(|v| *v >= 0)?.to_string(),
+            "exp" | "total_exp" => live()?.xp_total.filter(|v| *v >= 0)?.to_string(),
+            "current_exp" => {
+                let l = live()?;
+                xp_in_level(l.xp_level?, l.xp_progress?)?.0.to_string()
+            }
+            "exp_to_level" => {
+                let l = live()?;
+                xp_in_level(l.xp_level?, l.xp_progress?)?.1.to_string()
+            }
+            "exp_progress" => {
+                let progress = live()?.xp_progress?;
+                finite(
+                    progress.is_finite().then(|| progress.clamp(0.0, 1.0))?,
+                    decimals,
+                )?
+            }
+            "air" => live()?.air?.to_string(),
+            "fire_ticks" => live()?.fire_ticks?.max(0).to_string(),
+            "is_flying" => cx.bool_text(live()?.flying?),
+            "is_sneaking" => cx.bool_text(live()?.sneaking?),
+            "is_sprinting" => cx.bool_text(live()?.sprinting?),
+            "held_item_slot" => live()?
+                .selected_slot
+                .filter(|v| (0..=8).contains(v))?
+                .to_string(),
+            "held_item" => live()?.held_item.clone()?,
+            "held_item_amount" => live()?.held_amount?.to_string(),
+            "playtime" => (play_ticks(live()?)? / 20).to_string(),
+            "playtime_formatted" => format::duration_ms(play_ticks(live()?)?.saturating_mul(50), 0),
             _ => return None,
         };
         Some(out)
@@ -538,6 +638,198 @@ mod tests {
             Some("Überwelt")
         );
         assert_eq!(val(&r, "player_time", Some(1)).as_deref(), Some("0"));
+    }
+
+    fn with_live(live: crate::snapshot::LiveData) -> crate::engine::Registry {
+        let r = registry();
+        r.snapshot().set_live(super::super::testing::uuid(1), live);
+        r
+    }
+
+    fn live() -> crate::snapshot::LiveData {
+        crate::snapshot::LiveData {
+            health: Some(18.5),
+            max_health: Some(20.0),
+            food: Some(17),
+            saturation: Some(4.25),
+            xp_level: Some(30),
+            xp_progress: Some(0.5),
+            xp_total: Some(1395),
+            air: Some(300),
+            fire_ticks: Some(-1),
+            flying: Some(false),
+            sneaking: Some(true),
+            sprinting: Some(false),
+            selected_slot: Some(3),
+            held_item: Some("minecraft:diamond_sword".into()),
+            held_amount: Some(1),
+            statistics: [
+                (PLAY_TIME_STATISTIC.to_owned(), 72_000),
+                ("minecraft.custom:minecraft.jump".to_owned(), 5),
+            ]
+            .into(),
+            updated_ms: 1,
+        }
+    }
+
+    #[test]
+    fn live_values_are_answered_from_the_cache() {
+        let r = with_live(live());
+        for (ph, want) in [
+            ("player_health", "18.50"),
+            ("player_health_rounded", "19"),
+            ("player_max_health", "20.00"),
+            ("player_food_level", "17"),
+            ("player_saturation", "4.25"),
+            ("player_level", "30"),
+            ("player_exp", "1395"),
+            ("player_total_exp", "1395"),
+            ("player_current_exp", "56"),
+            ("player_exp_to_level", "56"),
+            ("player_exp_progress", "0.50"),
+            ("player_air", "300"),
+            ("player_fire_ticks", "0"),
+            ("player_is_flying", "no"),
+            ("player_is_sneaking", "yes"),
+            ("player_is_sprinting", "no"),
+            ("player_held_item_slot", "3"),
+            ("player_held_item", "minecraft:diamond_sword"),
+            ("player_held_item_amount", "1"),
+            ("player_statistic_minecraft:custom:minecraft:jump", "5"),
+            ("player_statistic_minecraft.custom:minecraft.jump", "5"),
+            ("player_statistic_Minecraft:Custom:Minecraft:Jump", "5"),
+            ("player_playtime", "3600"),
+            ("player_playtime_formatted", "1h"),
+        ] {
+            assert_eq!(val(&r, ph, Some(1)).as_deref(), Some(want), "{ph}");
+        }
+        // Not listed, or no data yet: unresolved.
+        assert_eq!(
+            val(
+                &r,
+                "player_statistic_minecraft:custom:minecraft:fly",
+                Some(1)
+            ),
+            None
+        );
+        assert_eq!(val(&r, "player_statistic_", Some(1)), None);
+        assert_eq!(val(&r, "player_statistic", Some(1)), None);
+        for ph in [
+            "player_health",
+            "player_level",
+            "player_statistic_x",
+            "player_playtime",
+            "player_held_item",
+        ] {
+            assert_eq!(val(&registry(), ph, Some(1)), None, "{ph}");
+            assert_eq!(val(&r, ph, Some(99)), None, "{ph}");
+        }
+    }
+
+    #[test]
+    fn an_empty_hand_answers_air_and_zero() {
+        let mut l = live();
+        l.held_item = Some("minecraft:air".into());
+        l.held_amount = Some(0);
+        let r = with_live(l.clone());
+        assert_eq!(
+            val(&r, "player_held_item", Some(1)).as_deref(),
+            Some("minecraft:air")
+        );
+        assert_eq!(
+            val(&r, "player_held_item_amount", Some(1)).as_deref(),
+            Some("0")
+        );
+        // A failed read stays unresolved.
+        l.held_item = None;
+        l.held_amount = None;
+        let r = with_live(l);
+        assert_eq!(val(&r, "player_held_item", Some(1)), None);
+        assert_eq!(val(&r, "player_held_item_amount", Some(1)), None);
+    }
+
+    #[test]
+    fn bad_live_values_are_unresolved_not_printed() {
+        let mut l = live();
+        l.health = Some(f64::NAN);
+        l.max_health = Some(-1.0);
+        l.saturation = Some(f64::INFINITY);
+        l.food = Some(-4);
+        l.xp_level = Some(-1);
+        l.xp_progress = Some(f64::NAN);
+        l.xp_total = Some(-7);
+        l.selected_slot = Some(40);
+        l.air = None;
+        let r = with_live(l);
+        for ph in [
+            "player_health",
+            "player_health_rounded",
+            "player_max_health",
+            "player_saturation",
+            "player_food_level",
+            "player_level",
+            "player_exp",
+            "player_current_exp",
+            "player_exp_to_level",
+            "player_exp_progress",
+            "player_held_item_slot",
+            "player_air",
+        ] {
+            assert_eq!(val(&r, ph, Some(1)), None, "{ph}");
+        }
+        // Huge but valid numbers print; out of range progress is clamped.
+        let mut l = live();
+        l.food = Some(i64::MAX);
+        l.air = Some(i64::MIN);
+        l.xp_progress = Some(7.0);
+        l.xp_level = Some(i64::MAX);
+        l.fire_ticks = Some(i64::MAX);
+        let r = with_live(l);
+        assert_eq!(
+            val(&r, "player_food_level", Some(1)).as_deref(),
+            Some("9223372036854775807")
+        );
+        assert_eq!(
+            val(&r, "player_air", Some(1)).as_deref(),
+            Some("-9223372036854775808")
+        );
+        assert_eq!(
+            val(&r, "player_exp_progress", Some(1)).as_deref(),
+            Some("1.00")
+        );
+        assert_eq!(val(&r, "player_exp_to_level", Some(1)), None);
+        assert_eq!(
+            val(&r, "player_fire_ticks", Some(1)).as_deref(),
+            Some("9223372036854775807")
+        );
+    }
+
+    #[test]
+    fn experience_math_follows_vanilla() {
+        assert_eq!(xp_for_next_level(0), Some(7));
+        assert_eq!(xp_for_next_level(15), Some(37));
+        assert_eq!(xp_for_next_level(16), Some(42));
+        assert_eq!(xp_for_next_level(30), Some(112));
+        assert_eq!(xp_for_next_level(31), Some(121));
+        assert_eq!(xp_for_next_level(-1), None);
+        assert_eq!(xp_in_level(0, 0.0), Some((0, 7)));
+        assert_eq!(xp_in_level(0, 1.0), Some((7, 0)));
+        assert_eq!(xp_in_level(10, -3.0), Some((0, 27)));
+        assert_eq!(xp_in_level(10, f64::NAN), None);
+    }
+
+    #[test]
+    fn playtime_needs_its_statistic_and_never_goes_negative() {
+        let mut l = live();
+        l.statistics.clear();
+        assert_eq!(val(&with_live(l.clone()), "player_playtime", Some(1)), None);
+        l.statistics.insert(PLAY_TIME_STATISTIC.into(), -5);
+        let r = with_live(l);
+        assert_eq!(val(&r, "player_playtime", Some(1)).as_deref(), Some("0"));
+        assert_eq!(
+            val(&r, "player_playtime_formatted", Some(1)).as_deref(),
+            Some("0s")
+        );
     }
 
     #[test]

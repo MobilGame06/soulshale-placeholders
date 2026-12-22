@@ -40,8 +40,8 @@ pub(crate) const AUTHOR: &str = "soulshale";
 pub(crate) const VERSION: &str = "1.0.0";
 
 /// The longest date pattern (bytes) `%time_...%` and `%server_time_...%` format. The date
-/// formatter scans runs of equal characters, so an unbounded pattern would cost quadratic time.
-pub(crate) const MAX_PATTERN_BYTES: usize = 256;
+/// formatter is linear; the cap only bounds the work and the output of one placeholder.
+pub(crate) const MAX_PATTERN_BYTES: usize = 1024;
 
 /// `params` is `key_<arg>` (key compared ignoring case): returns `arg`, which is never empty.
 /// `key` alone, `key_` and other keys answer `None`.
