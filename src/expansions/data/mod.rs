@@ -6,7 +6,7 @@
 //! * [`playerlist`]: lists, counts and entries of the online players;
 //! * [`rel`]: relational placeholders (two players);
 //! * [`animation`]: the frame arithmetic shared by `custom` lists and animations. It registers
-//!   no namespace of its own (`animation` belongs to the util group).
+//!   no namespace of its own.
 //!
 //! Nothing here calls the server: players come from the snapshot, other namespaces from the
 //! registry through [`crate::engine::Context`], so every part is unit tested.
@@ -19,6 +19,8 @@ use crate::engine::Expansion;
 use crate::settings::Settings;
 use crate::snapshot::Snapshot;
 
+#[cfg(test)]
+mod doc_examples;
 #[cfg(test)]
 mod edge;
 

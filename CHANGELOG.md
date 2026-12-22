@@ -30,8 +30,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   owner.
 - Text API for the plugin's own code: `parse`, `parse_bracket`, `parse_all`, `parse_relational`
   and `contains`.
+- Complete documentation: `docs/PLACEHOLDERS.md` (index of all 17 namespaces plus `perms` and `luckperms` of
+  `soulshale-perms`), `docs/PLACEHOLDERAPI-COMPARISON.md` (feature-by-feature comparison with PlaceholderAPI),
+  rewritten reference pages in `docs/ref/` (every placeholder with syntax, parameters, return value, missing
+  behaviour and example; every `/papi` subcommand with node, console behaviour, example output and messages) and
+  a README with every config key (type, default, range) and one tested `[[custom.placeholder]]` example per kind.
+- Unit tests `doc_examples` that run the documented `[[custom.placeholder]]` examples through the real
+  config reader and the `custom` expansion.
 - Reference documentation in `docs/ref/` and a release workflow that packs the `.soul` for Linux,
   Windows and macOS.
+
+### Fixed (documentation)
+
+- `format.utc_offset_minutes` is documented with its real range, -720 to 840 (the README said -1080 to 1080).
+- Removed the claim that an `animation` namespace exists in the util group; animations live in `custom`.
+- The `%` operator of `math` can only be written in the bracket form (`{math_-10%4}`), because a `%` ends a
+  `%...%` placeholder; documented. Likewise, a typed placeholder holds no white space, so text with spaces needs a
+  nested value or `<space>`; `changeoutput` has no `<space>` / `<underscore>` aliases.
+- Example outputs were recomputed with the real functions; `%player_ping_<player>%` had a placeholder as its
+  example output.
+- Documented the forms that `/papi info` does not list (`formatter` `time_<unit>_<n>` and `clock_<unit>_<n>`,
+  `custom` `_size`, `_random` and `_frame`, `world` `timein12`), the `colors` and `description` keys of `custom`
+  and the default interval of 1000 ms.
 
 ### Known limits
 

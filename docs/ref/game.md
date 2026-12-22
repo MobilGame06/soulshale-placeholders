@@ -1,114 +1,200 @@
 # Game expansions: `player`, `server`, `world`, `time`
 
-These four expansions read only the snapshot (refreshed about every second by the plugin), never the server,
-so they answer on any thread. Rules for all of them:
+These four expansions read the snapshot (a copy of player, world and server data that a task refreshes
+every `snapshot.refresh_ticks` ticks, 20 by default) or the clock. They never call the server themselves, so
+they answer on any thread. Code: `src/expansions/game/`. The index of all namespaces is
+[PLACEHOLDERS.md](../PLACEHOLDERS.md).
 
-* Fixed keywords are case-insensitive (`%player_NAME%`). World and player names keep their case; they are
-  matched ignoring ASCII case, and a world prints as the world spells it.
-* A placeholder that needs a player does not resolve (the text stays) when no player is given or the player is
-  offline. The one exception is `%player_online%`.
-* Unknown keywords, trailing underscores (`%world_players_%`) and unknown worlds do not resolve.
-* Booleans use the configured words (`format.true_text` / `format.false_text`, default `yes` / `no`).
-* Values are plain text. Colours appear only where marked (legacy `&` codes).
-* Dates use `format.date_format` and `format.utc_offset_minutes`. Patterns follow the plugin's date formatter:
-  `yyyy yy MMM MM M dd d EEE HH H mm ss SSS`, text in `'quotes'` is literal.
+This page lists 117 placeholders: `player` 53, `server` 17, `world` 31, `time` 16. These are exactly the
+entries `/papi info <expansion>` prints. A few more spellings are accepted; they are named in the row of the
+placeholder they belong to (aliases) or in the notes of the section.
+
+## How to read the tables
+
+* **Needs**: `player` means the text must be resolved for an online player (`/papi parse me ...`, a named
+  player, or the player a plugin passes). Without one, or for an offline player, the text stays as written.
+  `-` means no player is needed.
+* **Age** (how old the value can be):
+  * `snapshot`: copied by the refresh task, so up to `snapshot.refresh_ticks` ticks old (20 ticks = 1 second
+    by default).
+  * `live`: computed from the clock on every request, never old.
+  * `join`: set when the player joins and not refreshed (name, UUID) or set by an event (locale).
+  * `join (file)`: read from the player's data file on a background thread right after the join. Until it
+    has been read the value is unknown and the placeholder stays as written.
+* **Unresolved** means the text stays exactly as written (for example `%player_x%`). It is never replaced by an
+  error text. An empty answer (`Some("")`) replaces the placeholder with nothing; the tables say so where it
+  happens.
+* The example outputs come from the unit-test fixture (player Steve in world `World`, TPS 19.87654, and so on)
+  or are computed with the real function.
+
+Rules for all four expansions:
+
+* Fixed keywords are case-insensitive (`%player_NAME%` works). World and player names keep their case; they
+  are matched ignoring ASCII case, and a world prints as the world spells it.
+* Unknown keywords, a trailing underscore (`%world_players_%`) and unknown worlds do not resolve.
+* Booleans print the configured words (`format.true_text` / `format.false_text`, default `yes` / `no`).
+* Values are plain text. Legacy `&` colour codes appear only where the table says so.
+* Dates use `format.date_format` and `format.utc_offset_minutes`. Patterns use the plugin's date formatter:
+  `yyyy yy MMM MM M dd d EEE HH H mm ss SSS`; text in `'single quotes'` is literal.
+* Numbers with decimals use `format.number_decimals` (default 2).
+* A placeholder cannot contain white space when you type it (`%player_name x%` is not a placeholder).
 
 ## player
 
-Needs a player in the snapshot unless stated.
+The player the text is for. Author `soulshale`, version `1.0.0`, persistent. 53 placeholders.
 
-| Placeholder | Returns | Example |
-|---|---|---|
-| `%player_name%` | name | `Steve` |
-| `%player_displayname%` (`display_name`) | chat name; equals the name, the SDK has no display name getter | `Steve` |
-| `%player_uuid%` | UUID with hyphens | `00000000-0000-0000-0000-000000000001` |
-| `%player_online%` | whether the player is online (works for an offline UUID) | `yes` |
-| `%player_ping%` | latency in ms | `42` |
-| `%player_ping_<player>%` | ping of another online player, by name; needs no own player | `%player_ping_Alex%` |
-| `%player_colored_ping%` | ping with `&` colour: `&a` up to 75, `&e` up to 150, else `&c` | `&a42` |
-| `%player_gamemode%` | lower-case mode name | `creative` |
-| `%player_gamemode_id%` | 0 survival, 1 creative, 2 adventure, 3 spectator | `1` |
-| `%player_world%` | world name | `World` |
-| `%player_world_type%` | `normal`, `nether`, `the_end`, `custom` | `normal` |
-| `%player_dimension%` | dimension key | `minecraft:overworld` |
-| `%player_x%` `%player_y%` `%player_z%` (`blockx` ...) | block coordinate (rounded down) | `10` |
-| `%player_x_rounded%` ... | nearest integer | `11` |
-| `%player_x_exact%` ... | exact value with `format.number_decimals` decimals | `10.70` |
-| `%player_yaw%` `%player_pitch%` | angles with `format.number_decimals` decimals | `90.00` |
-| `%player_direction%` (`facing`) | 8-way facing from the yaw | `North East` |
-| `%player_direction_short%` | `S SW W NW N NE E SE` | `NE` |
-| `%player_direction_xz%` | 4-way with axis, like PlaceholderAPI | `North (-Z)` |
-| `%player_is_op%` `%player_op_level%` | operator flag, level 0 to 4 | `yes`, `4` |
-| `%player_is_alive%` `%player_is_spectator%` | booleans | `yes` |
-| `%player_locale%` | client language as reported | `de_de` |
-| `%player_locale_short%` `%player_locale_country%` | `de`, `DE` | |
-| `%player_has_played_before%` | first join was before this session (more than 60 s ago); unknown when the first join is unknown | `yes` |
-| `%player_first_played%` `%player_last_played%` | epoch ms | |
-| `%player_first_played_formatted%` (`first_join_date`, `first_join`) | formatted date | `2023-11-14 22:13:20` |
-| `%player_last_played_formatted%` (`last_join_date`, `last_join`) | formatted date of the previous session's save | |
-| `%player_join_time%` `%player_join_ms%` | when this session began (formatted, epoch ms) | |
-| `%player_session_time%` | session length as `1h 2m 5s` | |
-| `%player_session_seconds%` `%player_session_minutes%` `%player_session_ms%` | session length | |
-| `%player_time%` | time of day (ticks) of the player's world | `6000` |
-| `%player_world_time_24%` `%player_world_time_12%` | clock of the player's world (tick 0 is 06:00) | `12:00`, `12:00 PM` |
+| Placeholder | Needs | Age | Returns | Missing / unknown | Example |
+|---|---|---|---|---|---|
+| `%player_name%` | player | join | The player's name | Unresolved without an online player | `Steve` |
+| `%player_displayname%` (alias `%player_display_name%`) | player | join | The chat name. It equals the name: the SDK has no display name getter | Unresolved without an online player | `Steve` |
+| `%player_uuid%` | player | join | UUID, lower case, with hyphens | Unresolved without an online player | `00000000-0000-0000-0000-000000000001` |
+| `%player_online%` | - | live | The configured yes/no word: whether the player is in the snapshot. Works for an offline UUID | Unresolved only when no player is given at all; an offline player gives `no` | `yes` |
+| `%player_ping%` | player | snapshot | Latency in ms | Unresolved without an online player | `42` |
+| `%player_ping_<player>%` | - | snapshot | Ping of another online player, by name (case ignored). Needs no own player | Unresolved when the player is offline, unknown or the name is empty | `%player_ping_Alex%` gives `0` |
+| `%player_colored_ping%` | player | snapshot | The ping with a legacy colour code in front: `&a` up to 75, `&e` up to 150, else `&c` | Unresolved without an online player | `&a42` |
+| `%player_gamemode%` | player | snapshot | Lower-case mode name: `survival`, `creative`, `adventure`, `spectator` | Unresolved without an online player | `creative` |
+| `%player_gamemode_id%` | player | snapshot | 0 survival, 1 creative, 2 adventure, 3 spectator | Unresolved without an online player | `1` |
+| `%player_world%` | player | snapshot | Name of the player's world | Unresolved until the player's world is known (first refresh after the join) | `World` |
+| `%player_world_type%` | player | snapshot | `normal`, `nether`, `the_end` or `custom`, from the dimension | Unresolved while the dimension is unknown | `normal` |
+| `%player_dimension%` | player | snapshot | Dimension key | Unresolved while the dimension is unknown | `minecraft:overworld` |
+| `%player_x%` | player | snapshot | X as a block coordinate (rounded down). Alias `%player_blockx%` (listed separately below) | Unresolved if the value is not a finite number | `10` |
+| `%player_y%` | player | snapshot | Y as a block coordinate (rounded down) | as `%player_x%` | `64` |
+| `%player_z%` | player | snapshot | Z as a block coordinate (rounded down). `-3.2` gives `-4` | as `%player_x%` | `-4` |
+| `%player_blockx%` | player | snapshot | Same as `%player_x%` | as `%player_x%` | `10` |
+| `%player_blocky%` | player | snapshot | Same as `%player_y%` | as `%player_x%` | `64` |
+| `%player_blockz%` | player | snapshot | Same as `%player_z%` | as `%player_x%` | `-4` |
+| `%player_x_rounded%` | player | snapshot | X rounded to the nearest integer (`10.7` gives `11`) | as `%player_x%` | `11` |
+| `%player_y_rounded%` | player | snapshot | Y rounded to the nearest integer | as `%player_x%` | `64` |
+| `%player_z_rounded%` | player | snapshot | Z rounded to the nearest integer (`-3.2` gives `-3`) | as `%player_x%` | `-3` |
+| `%player_x_exact%` | player | snapshot | X with `format.number_decimals` decimals | as `%player_x%` | `10.70` |
+| `%player_y_exact%` | player | snapshot | Y with `format.number_decimals` decimals | as `%player_x%` | `64.00` |
+| `%player_z_exact%` | player | snapshot | Z with `format.number_decimals` decimals | as `%player_x%` | `-3.20` |
+| `%player_yaw%` | player | snapshot | Yaw in degrees with `format.number_decimals` decimals | Unresolved if not finite | `90.00` |
+| `%player_pitch%` | player | snapshot | Pitch in degrees with `format.number_decimals` decimals | Unresolved if not finite | `-12.50` |
+| `%player_direction%` (alias `%player_facing%`, listed separately below) | player | snapshot | 8-way facing from the yaw: `South`, `South West`, `West`, `North West`, `North`, `North East`, `East`, `South East`. Yaw 0 looks south, 90 west, 180 north, 270 east | Unresolved if the yaw is not finite | `West` |
+| `%player_direction_short%` | player | snapshot | `S SW W NW N NE E SE` | as `%player_direction%` | `W` |
+| `%player_direction_xz%` | player | snapshot | 4-way facing with the axis, like PlaceholderAPI: `South (+Z)`, `West (-X)`, `North (-Z)`, `East (+X)` | as `%player_direction%` | `West (-X)` |
+| `%player_facing%` | player | snapshot | Same as `%player_direction%` | as `%player_direction%` | `West` |
+| `%player_is_op%` | player | snapshot | Whether the operator level is above 0 (yes/no word) | Unresolved without an online player | `yes` |
+| `%player_op_level%` | player | snapshot | Operator level 0 to 4 | Unresolved without an online player | `4` |
+| `%player_is_alive%` | player | snapshot | yes/no word | Unresolved without an online player | `yes` |
+| `%player_is_spectator%` | player | snapshot | yes/no word | Unresolved without an online player | `no` |
+| `%player_locale%` | player | join (event) | The client language as reported, lower case | Unresolved until the client sent its language | `de_de` |
+| `%player_locale_short%` | player | join (event) | Language part (before `_` or `-`), lower case | Unresolved until the locale is known | `de` |
+| `%player_locale_country%` | player | join (event) | Country part, upper case | Unresolved if the locale is unknown or has no country (`tlh`, `en_`) | `DE` |
+| `%player_has_played_before%` | player | join (file) | yes/no word: the first join was more than 60 seconds before this session began | Unresolved while the first join is unknown (the data file has not been read, or the player is new) | `yes` |
+| `%player_first_played%` | player | join (file) | First join, epoch milliseconds | Unresolved while unknown | `1700000000000` |
+| `%player_first_played_formatted%` | player | join (file) | First join formatted with `format.date_format` | Unresolved while unknown | `2023-11-14 22:13:20` |
+| `%player_first_join_date%` (alias `%player_first_join%`) | player | join (file) | Same as `%player_first_played_formatted%` | Unresolved while unknown | `2023-11-14 22:13:20` |
+| `%player_last_played%` | player | join (file) | The previous session's save time, epoch milliseconds | Unresolved while unknown | `1700100000000` |
+| `%player_last_played_formatted%` | player | join (file) | The same, formatted | Unresolved while unknown | `2023-11-16 02:00:00` |
+| `%player_last_join_date%` (alias `%player_last_join%`) | player | join (file) | Same as `%player_last_played_formatted%` | Unresolved while unknown | `2023-11-16 02:00:00` |
+| `%player_join_time%` | player | join | When this session began, formatted | Unresolved without an online player | `2023-11-17 05:46:40` |
+| `%player_join_ms%` | player | join | When this session began, epoch milliseconds | Unresolved without an online player | `1700200000000` |
+| `%player_session_time%` | player | live | Session length as `1d 2h 3m 4s` (zero units skipped, `0s` at the start). Never negative | Unresolved without an online player | `1h 2m 5s` |
+| `%player_session_seconds%` | player | live | Session length in whole seconds | Unresolved without an online player | `3725` |
+| `%player_session_minutes%` | player | live | Session length in whole minutes | Unresolved without an online player | `62` |
+| `%player_session_ms%` | player | live | Session length in milliseconds | Unresolved without an online player | `3725000` |
+| `%player_time%` | player | snapshot | Time of day (ticks) of the player's world | Unresolved if the player's world is not in the world list | `6000` |
+| `%player_world_time_12%` | player | snapshot | Clock of the player's world, 12 hour, tick 0 is 06:00 | as `%player_time%` | `12:00 PM` |
+| `%player_world_time_24%` | player | snapshot | Clock of the player's world, 24 hour | as `%player_time%` | `12:00` |
 
-Not available (the SDK gives no cross-thread access): health, max health, food, saturation, XP and level, air,
-flying/sneaking/sprinting/sleeping, armor and held items, potion effects, biome, light level, bed and compass
-position, IP address, client brand, whitelist and ban state, total playtime and statistics, `has_permission`
-(use the permissions plugin's namespace), `custom_name`, `list_name`.
+Notes:
+
+* `%player_online%` is the only player placeholder that answers for an offline player.
+* `has_played_before` is false for a first join in the last 60 seconds before the session started; with an
+  unknown first join it stays unresolved rather than guessing `no`.
+* `first_played`, `last_played` and the `*_formatted` / `*_join_date` forms come from the player's data file,
+  which is read once at join on a background thread.
+
+Not available (the SDK gives no cross-thread access or no getter): health, max health, food, saturation, XP
+and level, air, flying / sneaking / sprinting / sleeping, armor and held items, potion effects, biome, light
+level, bed and compass position, IP address, client brand, whitelist and ban state, total play time and
+statistics, `has_permission` (use the permissions plugin's namespace, see [PLACEHOLDERS.md](../PLACEHOLDERS.md)),
+`custom_name`, `list_name`.
 
 ## server
 
-Needs no player.
+Needs no player. Author `soulshale`, version `1.0.0`, persistent. 17 placeholders.
 
-| Placeholder | Returns | Example |
-|---|---|---|
-| `%server_online%` | players online | `2` |
-| `%server_online_<world>%` | players in a world | `%server_online_*Welt_Nether*%` |
-| `%server_max_players%` | slot limit | `20` |
-| `%server_tps%` | ticks per second, capped at the tick rate (20 when unknown) | `19.88` |
-| `%server_tps_colored%` | with `&` colour: `&a` from 18, `&e` from 15, else `&c` | `&a19.88` |
-| `%server_mspt%` | milliseconds per tick | `12.35` |
-| `%server_mspt_colored%` | `&a` up to 40, `&e` up to 50, else `&c` | `&a12.35` |
-| `%server_tick%` `%server_tick_rate%` | tick counter, target ticks per second | `123456`, `20.00` |
-| `%server_motd%` | MOTD; only when the host provides it (currently never) | |
-| `%server_uptime%` | `1d 2h 3m 4s`, measured from when this plugin started | `1d 1h 1m 1s` |
-| `%server_uptime_seconds%` `%server_uptime_ms%` | same in seconds / ms | |
-| `%server_started%` `%server_started_ms%` | start moment (formatted / epoch ms) | |
-| `%server_time%` | now in `format.date_format` | `2026-12-22 18:00:00` |
-| `%server_time_<pattern>%` | now with a pattern | `%server_time_HH:mm%` |
+| Placeholder | Needs | Age | Returns | Missing / unknown | Example |
+|---|---|---|---|---|---|
+| `%server_online%` | - | snapshot | Players online | Always resolves (0 before the first refresh) | `2` |
+| `%server_online_<world>%` | - | snapshot | Players in a world (by name; `*...*` protects `_`) | Unresolved for an unknown world. `$` (own world) does not work here because no player is used | `%server_online_World%` gives `1` |
+| `%server_max_players%` | - | snapshot | Slot limit | Always resolves (0 before the first refresh) | `20` |
+| `%server_tps%` | - | snapshot | Ticks per second, never above the tick rate (20 when the rate is unknown), `format.number_decimals` decimals | Unresolved before the first refresh and for a value that is not a finite non-negative number | `19.88` |
+| `%server_tps_colored%` | - | snapshot | The TPS with a colour code: `&a` from 18, `&e` from 15, else `&c` | as `%server_tps%` | `&a19.88` |
+| `%server_mspt%` | - | snapshot | Milliseconds per tick | as `%server_tps%` | `12.35` |
+| `%server_mspt_colored%` | - | snapshot | MSPT with a colour code: `&a` up to 40, `&e` up to 50, else `&c` | as `%server_tps%` | `&a12.35` |
+| `%server_tick%` | - | snapshot | Tick counter | Unresolved before the first refresh | `123456` |
+| `%server_tick_rate%` | - | snapshot | Target ticks per second with decimals | as `%server_tps%` | `20.00` |
+| `%server_motd%` | - | snapshot | The MOTD, only when the host provides it. The host provides no getter, so this never resolves today | Always unresolved | |
+| `%server_uptime%` | - | live | `1d 2h 3m 4s`, measured from when this plugin started | Always resolves | `1d 1h 1m 1s` |
+| `%server_uptime_seconds%` | - | live | The same in whole seconds | Always resolves | `90061` |
+| `%server_uptime_ms%` | - | live | The same in milliseconds | Always resolves | `90061000` |
+| `%server_started%` | - | join | The moment this plugin started, formatted | Always resolves | `2026-12-21 16:58:59` |
+| `%server_started_ms%` | - | join | The same, epoch milliseconds | Always resolves | `1797872339000` |
+| `%server_time%` | - | live | Now, in `format.date_format` | Always resolves | `2026-12-22 18:00:00` |
+| `%server_time_<pattern>%` | - | live | Now with a pattern (at most 256 bytes). `%server_time_HH:mm%` gives `18:00`. `%server_time_dd.MM.yyyy%` gives `22.12.2026` | Unresolved for a pattern over 256 bytes. Any other text is formatted as a pattern (letters without a token print themselves) | `18:00` |
 
-TPS, MSPT and the tick counter do not resolve before the first refresh and when the value is not a finite
-non-negative number. The colour thresholds are constants in `src/expansions/game/server.rs`.
+The colour thresholds are constants in `src/expansions/game/server.rs`. "Uptime" and "started" are the age of
+this plugin, not of the server process.
 
 Not available: `name`, `version` (no SDK getter), `unique_joins`, `has_whitelist`, `ram_*` (no process memory
-API), `total_chunks`, `total_entities`, `total_living_entities`, `tps_1`/`tps_5`/`tps_15` (the SDK reports one
-current value, not averages), `countdown_<pattern>_<time>`.
+API), `total_chunks`, `total_entities`, `total_living_entities`, `tps_1` / `tps_5` / `tps_15` (the SDK reports
+one current value, not averages), `countdown_<pattern>_<time>`.
 
 ## world
 
-Most placeholders take a world as the last parameter. Without one they use the player's own world, so
-`%world_players%` equals `%world_players_$%`. Wrap names with `_` in stars: `%world_time_*Welt_Nether*%`.
+Author `soulshale`, version `1.0.0`, persistent. 31 placeholders. Most take a world as the last parameter.
+Without one they use the world of the player the text is for, so `%world_players%` equals `%world_players_$%`.
+`$` means the local (player's) world. Wrap a name that contains `_` in stars: `%world_time_*Welt_Nether*%`.
+The stars are optional when the name is the whole rest of the placeholder (`%world_name_Welt_Nether%` works).
 
-| Placeholder | Returns | Example |
-|---|---|---|
-| `%world_total%` | number of worlds | `3` |
-| `%world_list%` | names joined by `, ` | `World, Welt_Nether` |
-| `%world_name%` | name of the player's world | `World` |
-| `%world_name_<world>%` | the world's name as spelled (case fix) | `World` |
-| `%world_exists_<world>%` `%world_loaded_<world>%` | booleans (`no` for an unknown world) | `yes` |
-| `%world_time[_<world>]%` (`ticks`) | time of day in ticks | `6000` |
-| `%world_time_24[_<world>]%` | `HH:mm`, tick 0 is 06:00 | `12:00` |
-| `%world_time_12[_<world>]%` (`timein12_<world>`) | `h:mm AM/PM` | `12:00 PM` |
-| `%world_players[_<world>]%` | players in the world | `1` |
-| `%world_weather[_<world>]%` | `clear`, `rain`, `thunder` | `rain` |
-| `%world_raining[_<world>]%` `%world_thunder[_<world>]%` | booleans | `yes` |
-| `%world_environment[_<world>]%` | `normal`, `nether`, `the_end`, `custom` | `nether` |
-| `%world_dimension[_<world>]%` | dimension key | `minecraft:the_nether` |
-| `%world_is_day[_<world>]%` `%world_is_night[_<world>]%` | day is ticks 0 to 11999 | `yes` |
+Every row below has the same Age: `snapshot`. A row marked "world" resolves without a player when a world is
+named, and needs a player (to know "own world") when none is named.
 
-The keywords `time_24` and `time_12` win over a world of the same name; reach such a world with `ticks_24`.
-The world list holds the worlds the snapshot refresher reads (see `snapshot.world_names` in the config).
+| Placeholder | Needs | Returns | Missing / unknown | Example |
+|---|---|---|---|---|
+| `%world_name%` | player | Name of the player's world (also when the world list lacks it) | Unresolved without a player or when the player's world is unknown | `World` |
+| `%world_name_<world>%` | - | The world's name as spelled (fixes the case) | Unresolved for an unknown world | `%world_name_world%` gives `World` |
+| `%world_total%` | - | Number of worlds in the world list | Always resolves | `3` |
+| `%world_list%` | - | Names joined by `, ` | Always resolves (empty before the first refresh) | `World, Welt_Nether, Überwelt` |
+| `%world_exists_<world>%` | - | yes/no word: the world is known | An unknown world gives `no`; an empty name is unresolved | `yes` |
+| `%world_loaded_<world>%` | - | yes/no word: the world is loaded | An unknown world gives `no` | `no` |
+| `%world_time%` | world | Time of day in ticks (own world) | Unresolved without a player | `6000` |
+| `%world_time_<world>%` | world | Time of day of the named world | Unresolved for an unknown world | `%world_time_*Welt_Nether*%` gives `18000` |
+| `%world_ticks%` | world | Same as `%world_time%` | as `%world_time%` | `6000` |
+| `%world_ticks_<world>%` | world | Same as `%world_time_<world>%`. Use it for a world named `24` or `12` | as `%world_time_<world>%` | `6000` |
+| `%world_time_24%` | world | `HH:mm`, tick 0 is 06:00 | as `%world_time%` | `12:00` |
+| `%world_time_24_<world>%` | world | The same for the named world | as `%world_time_<world>%` | `12:00` |
+| `%world_time_12%` | world | `h:mm AM/PM` | as `%world_time%` | `12:00 PM` |
+| `%world_time_12_<world>%` | world | The same for the named world | as `%world_time_<world>%` | `%world_time_12_*Welt_Nether*%` gives `12:00 AM` |
+| `%world_timein12_<world>%` | world | Same as `%world_time_12_<world>%`. `%world_timein12%` (no world) is also accepted | as `%world_time_<world>%` | `12:00 PM` |
+| `%world_players%` | world | Players in the world | Unresolved without a player | `1` |
+| `%world_players_<world>%` | world | Players in the named world | Unresolved for an unknown world | `%world_players_World%` gives `1` |
+| `%world_weather%` | world | `clear`, `rain` or `thunder` | Unresolved without a player | `rain` |
+| `%world_weather_<world>%` | world | The same for the named world | Unresolved for an unknown world | `thunder` |
+| `%world_raining%` | world | yes/no word | Unresolved without a player | `yes` |
+| `%world_raining_<world>%` | world | yes/no word for the named world | Unresolved for an unknown world | `yes` |
+| `%world_thunder%` | world | yes/no word: thundering | Unresolved without a player | `no` |
+| `%world_thunder_<world>%` | world | yes/no word for the named world | Unresolved for an unknown world | `yes` |
+| `%world_environment%` | world | `normal`, `nether`, `the_end` or `custom` | Unresolved without a player | `normal` |
+| `%world_environment_<world>%` | world | The same for the named world | Unresolved for an unknown world | `nether` |
+| `%world_dimension%` | world | Dimension key | Unresolved without a player | `minecraft:overworld` |
+| `%world_dimension_<world>%` | world | The same for the named world | Unresolved for an unknown world | `minecraft:the_nether` |
+| `%world_is_day%` | world | yes/no word: time of day is ticks 0 to 11999 | Unresolved without a player | `yes` |
+| `%world_is_day_<world>%` | world | The same for the named world | Unresolved for an unknown world | `yes` |
+| `%world_is_night%` | world | yes/no word: ticks 12000 to 23999 | Unresolved without a player | `no` |
+| `%world_is_night_<world>%` | world | The same for the named world | Unresolved for an unknown world | `%world_is_night_*Welt_Nether*%` gives `yes` |
+
+Notes:
+
+* The keywords `time_24` and `time_12` win over a world of the same name; reach such a world with
+  `%world_ticks_24%`.
+* The world list holds the worlds the refresh task found. Names are found by themselves for `world`,
+  `world_nether` and `world_the_end` (based on `level-name`) and for the names in `snapshot.world_names`.
+* A world that is not loaded still answers from its last known data.
 
 Not available: `biome`, `nearbyEntities`, `seed`, `sealevel`, `canpvp`, `animalallowed`, `monsterallowed`,
 `difficulty`, `haspermission`, `playerexist`, `isgamerule`, `recentjoin`, `recentquit`, `totalbalance`,
@@ -117,19 +203,30 @@ permissions and economy plugins).
 
 ## time
 
-Needs no player. Uses the configured offset.
+The current date and time. Needs no player, all rows are `live`, all always resolve (except for patterns, see
+the last rows). Author `soulshale`, version `1.0.0`, persistent. 16 placeholders. Uses
+`format.utc_offset_minutes`.
 
-| Placeholder | Returns | Example |
+| Placeholder | Returns | Example (at 2026-12-22 18:00:00, offset +00:00) |
 |---|---|---|
-| `%time_now%` | now in `format.date_format` | `2026-12-22 18:00:00` |
-| `%time_date%` `%time_clock%` | `yyyy-MM-dd`, `HH:mm:ss` | |
-| `%time_year%` `month` `day` `hour` `minute` `second` | zero-padded parts | `12` |
+| `%time_now%` | Now in `format.date_format` | `2026-12-22 18:00:00` |
+| `%time_date%` | `yyyy-MM-dd` | `2026-12-22` |
+| `%time_clock%` | `HH:mm:ss` | `18:00:00` |
+| `%time_year%` | Four-digit year | `2026` |
+| `%time_month%` | Month, two digits | `12` |
+| `%time_day%` | Day of month, two digits | `22` |
+| `%time_hour%` | Hour 00 to 23 | `18` |
+| `%time_minute%` | Minute, two digits | `00` |
+| `%time_second%` | Second, two digits | `00` |
 | `%time_weekday%` | `Mon` to `Sun` | `Tue` |
-| `%time_unix%` `%time_millis%` | epoch seconds / ms | |
-| `%time_offset%` | the configured offset | `+02:00` |
-| `%time_utc%` | now in UTC with the configured format | |
-| `%time_utc_<pattern>%` | now in UTC with a pattern | |
-| `%time_<pattern>%` | now with a pattern; case matters (`MM` month, `mm` minute) | `%time_dd.MM.yyyy%` |
+| `%time_unix%` | Epoch seconds | `1797962400` |
+| `%time_millis%` | Epoch milliseconds | `1797962400000` |
+| `%time_offset%` | The configured offset as `+HH:mm` / `-HH:mm` | `+00:00` (`+02:00` for 120) |
+| `%time_utc%` | Now in UTC, with `format.date_format` | `2026-12-22 18:00:00` |
+| `%time_utc_<pattern>%` | Now in UTC with a pattern. Unresolved if the pattern has no date token | `%time_utc_HH:mm%` gives `18:00` |
+| `%time_<pattern>%` | Now with a pattern. Case matters (`MM` month, `mm` minute) | `%time_dd.MM.yyyy%` gives `22.12.2026` |
 
-A pattern is at most 256 bytes (also for `%server_time_<pattern>%`). It needs at least one date token (or quoted text), so `%time_qrz%` stays unresolved. Fixed keywords win
-over patterns of the same name.
+Pattern rules: a pattern is at most 256 bytes (also for `%server_time_<pattern>%`) and needs at least one date
+token (`y M d E H m s S`) or quoted text, so a typo such as `%time_qrz%` stays unresolved. The fixed keywords
+(`now`, `date`, ...) win over a pattern of the same name. A pattern may contain `_`:
+`%time_'Day'_dd%` gives `Day_22`. Month names (`MMM`) and weekday names (`EEE`) are English.

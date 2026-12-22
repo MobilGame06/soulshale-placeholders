@@ -20,7 +20,7 @@ false_text = "no"
 # The pattern of dates. Tokens: yyyy yy MMM MM M dd d EEE HH H mm ss SSS.
 # Text in single quotes is literal.
 date_format = "yyyy-MM-dd HH:mm:ss"
-# Minutes added to UTC when a date is printed (120 is UTC+2, -300 is UTC-5).
+# Minutes added to UTC when a date is printed (120 is UTC+2, -300 is UTC-5; -720 to 840).
 utc_offset_minutes = 0
 # Fractional digits of numbers (0 to 10).
 number_decimals = 2
@@ -38,7 +38,7 @@ refresh_ticks = 20
 [expansions]
 # Identifiers of expansions to switch off. A switched-off expansion answers nothing and its
 # namespace is not registered with the server, so another plugin may provide it.
-# disabled = ["random", "animation"]
+# disabled = ["random", "playerlist"]
 disabled = []
 
 # Your own placeholders (`%custom_<id>%`) are defined as an array of tables. The `custom`
@@ -46,7 +46,7 @@ disabled = []
 #
 # [[custom.placeholder]]
 # id = "motto"              # %custom_motto%
-# type = "static"           # static (default), list, conditional, map
+# type = "static"           # static (default), format, list, animation, conditional, map
 # value = "Play fair"
 #
 # More kinds (every text may hold nested placeholders; `&` colour codes work in `format`):

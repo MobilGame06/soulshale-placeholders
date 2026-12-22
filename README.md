@@ -10,6 +10,23 @@ It is optional everywhere: no plugin needs it, and it needs no other plugin.
 **Version 0.1.0**, built against Soulshale `0.1.0-beta.35` for Minecraft `26.4.1`. The plugin
 needs plugin API `1.0`.
 
+## Documentation
+
+| Page | What is in it |
+|---|---|
+| [docs/PLACEHOLDERS.md](docs/PLACEHOLDERS.md) | Index of every namespace: the 17 built-in ones with counts and links, the `perms` and `luckperms` namespaces of `soulshale-perms`, and how to add your own |
+| [docs/ref/game.md](docs/ref/game.md) | `player`, `server`, `world`, `time`: every placeholder with syntax, return value, missing behaviour and example |
+| [docs/ref/util.md](docs/ref/util.md) | `math`, `formatter`, `string`, `progress`, `changeoutput`, `random` |
+| [docs/ref/data.md](docs/ref/data.md) | `custom` (all keys, one tested example per kind), `parseother`, `playerlist`, `rel` |
+| [docs/ref/services.md](docs/ref/services.md) | `groups`, `economy`, `service` (optional providers) |
+| [docs/ref/commands.md](docs/ref/commands.md) | Every `/papi` subcommand: syntax, permission node, console behaviour, example output, messages |
+| [docs/PLACEHOLDERAPI-COMPARISON.md](docs/PLACEHOLDERAPI-COMPARISON.md) | Feature-by-feature comparison with PlaceholderAPI, with an honest status for each feature |
+| [CHANGELOG.md](CHANGELOG.md) | What changed |
+
+Sections below: [Installation](#installation), [Quick start](#quick-start), [Configuration](#configuration),
+[Commands](#commands-and-permission-nodes), [Expansions](#expansions), [Custom placeholders](#custom-placeholders),
+[API for plugin authors](#api-for-plugin-authors).
+
 ## Features
 
 - **Two syntaxes.** `%identifier_params%` and `{identifier_params}`. The identifier is
@@ -97,22 +114,25 @@ on that plugin (see [Compatibility](#compatibility-with-placeholderapi) and
 `plugins/soulshale-placeholders/config.toml`, written with these defaults on the first start.
 `/papi reload` re-reads it. Every value is clamped to its range, so a typo cannot break the plugin.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `general.debug` | `false` | Log what the plugin does (registered namespaces, refreshes, resolve problems) |
-| `general.language` | `"en"` | Language of command messages when a player's own language is unknown: `en` or `de` |
-| `general.max_depth` | `4` | Levels of nested placeholders that are resolved (1 to 16). Deeper ones stay as written. Also stops an expansion that refers to itself |
-| `general.max_output_chars` | `65536` | Longest text one resolve produces, in bytes (256 to 1048576). Longer output is cut |
-| `format.true_text` | `"yes"` | What a true value prints as |
-| `format.false_text` | `"no"` | What a false value prints as |
-| `format.date_format` | `"yyyy-MM-dd HH:mm:ss"` | Date pattern. Tokens: `yyyy yy MMM MM M dd d EEE HH H mm ss SSS`; text in single quotes is literal |
-| `format.utc_offset_minutes` | `0` | Minutes added to UTC when a date is printed (`120` is UTC+2). Clamped to -1080..1080 |
-| `format.number_decimals` | `2` | Fractional digits of numbers (0 to 10) |
-| `format.translate_colors` | `true` | Turn `&` codes (`&a`, `&#ff8800`) into colours in the text API and `/papi parse` |
-| `snapshot.refresh_ticks` | `20` | Ticks between refreshes of the player and server snapshot (1 to 1200; 20 ticks are one second). Join and quit are applied at once |
-| `snapshot.world_names` | not set | Extra world names to try when a world's name is unknown (`world`, `world_nether` and `world_the_end` are found by themselves) |
-| `expansions.disabled` | `[]` | Identifiers of expansions to switch off, for example `["random"]`. A switched-off expansion answers nothing and its namespace is not registered with the host, so another plugin may provide it |
-| `[[custom.placeholder]]` | none | Your own placeholders, see [Custom placeholders](#custom-placeholders) |
+Wrong types and unknown values never stop the plugin: the default is used and a warning is logged (and shown by
+`/papi reload`). Numbers outside the range are clamped to it (only `format.utc_offset_minutes` warns about it).
+
+| Key | Type | Default | Range | Meaning |
+|---|---|---|---|---|
+| `general.debug` | boolean | `false` | | Log what the plugin does (registered namespaces, refreshes, resolve problems). `/papi debug` switches it until the next reload |
+| `general.language` | string | `"en"` | `"en"`, `"de"` | Language of command messages when a player's own language is unknown (and for the console). Another value warns and keeps the old one |
+| `general.max_depth` | integer | `4` | 1 to 16 | Levels of nested placeholders that are resolved. Deeper ones stay as written. Also stops an expansion that refers to itself |
+| `general.max_output_chars` | integer | `65536` | 256 to 1048576 | Longest text one resolve produces, in bytes (the name says characters, the limit counts bytes). Longer output is cut on a character boundary |
+| `format.true_text` | string | `"yes"` | any text | What a true value prints as |
+| `format.false_text` | string | `"no"` | any text | What a false value prints as |
+| `format.date_format` | string | `"yyyy-MM-dd HH:mm:ss"` | tokens below | Date pattern. Tokens: `yyyy yy MMM MM M dd d EEE HH H mm ss SSS`; text in single quotes is literal |
+| `format.utc_offset_minutes` | integer | `0` | -720 to 840 | Minutes added to UTC when a date is printed (`120` is UTC+2). Clamped (with a warning) |
+| `format.number_decimals` | integer | `2` | 0 to 10 | Fractional digits of numbers (TPS, coordinates, distance, ...) |
+| `format.translate_colors` | boolean | `true` | | Turn `&` codes (`&a`, `&#ff8800`) into colours in the text API and `/papi parse` |
+| `snapshot.refresh_ticks` | integer | `20` | 1 to 1200 | Ticks between refreshes of the player and server snapshot (20 ticks are one second). Join and quit are applied at once |
+| `snapshot.world_names` | list of strings | not set | | Extra world names to try when a world's name is unknown (`world`, `world_nether` and `world_the_end` are found by themselves, based on `level-name`) |
+| `expansions.disabled` | list of strings | `[]` | built-in identifiers | Expansions to switch off, for example `["random"]`. A switched-off expansion answers nothing and its namespace is not registered with the host, so another plugin may provide it |
+| `[[custom.placeholder]]` | array of tables | none | up to 512 entries | Your own placeholders, see [Custom placeholders](#custom-placeholders) |
 
 ```toml
 [general]
@@ -180,29 +200,30 @@ Output and safety:
 
 ## Expansions
 
-17 built-in expansions. The full placeholder tables are in the reference pages.
+17 built-in expansions with 229 listed placeholders (plus your own `custom` entries). The index of all namespaces, including `perms` and `luckperms` of `soulshale-perms`, is [docs/PLACEHOLDERS.md](docs/PLACEHOLDERS.md); the full placeholder tables are in the reference pages.
 
-| Group | Expansion | What it answers | Reference |
-|---|---|---|---|
-| game | `player` | Name, UUID, ping, game mode, world, coordinates, facing, op state, locale, join and session times | [game](docs/ref/game.md) |
-| game | `server` | Players online, slots, TPS, MSPT, tick counter, uptime, server time | [game](docs/ref/game.md) |
-| game | `world` | World list and per-world time, weather, environment, day or night, player count | [game](docs/ref/game.md) |
-| game | `time` | Current date and time parts, Unix time, custom date patterns | [game](docs/ref/game.md) |
-| util | `math` | Expressions with operators, functions, precision and rounding modes | [util](docs/ref/util.md) |
-| util | `formatter` | Number formats, shortening, durations, clock, roman and ordinal numbers, text case and replace | [util](docs/ref/util.md) |
-| util | `string` | Length, substring, replace, contains, pad, repeat, split and more | [util](docs/ref/util.md) |
-| util | `progress` | Coloured progress bars, percent and fraction | [util](docs/ref/util.md) |
-| util | `changeoutput` | If-then-else on a comparison (equals, contains, numbers, ranges) | [util](docs/ref/util.md) |
-| util | `random` | Random integers, decimals, list items and chance | [util](docs/ref/util.md) |
-| data | `custom` | Placeholders defined in `config.toml` | [data](docs/ref/data.md) |
-| data | `parseother` | A placeholder resolved for another online player | [data](docs/ref/data.md) |
-| data | `playerlist` | Lists, counts and entries of online players with filters and sorting | [data](docs/ref/data.md) |
-| data | `rel` | Relational placeholders for two players | [data](docs/ref/data.md) |
-| services | `groups` | Primary group, prefix, suffix, meta and groups from a groups provider | [services](docs/ref/services.md) |
-| services | `economy` | Balance, currency and account from an economy provider | [services](docs/ref/services.md) |
-| services | `service` | Diagnostics: which plugin provides which contract | [services](docs/ref/services.md) |
+| Group | Expansion | Placeholders | What it answers | Reference |
+|---|---|---|---|---|
+| game | `player` | 53 | Name, UUID, ping, game mode, world, coordinates, facing, op state, locale, join and session times | [game](docs/ref/game.md) |
+| game | `server` | 17 | Players online, slots, TPS, MSPT, tick counter, uptime, server time | [game](docs/ref/game.md) |
+| game | `world` | 31 | World list and per-world time, weather, environment, day or night, player count | [game](docs/ref/game.md) |
+| game | `time` | 16 | Current date and time parts, Unix time, custom date patterns | [game](docs/ref/game.md) |
+| util | `math` | 3 | Expressions with operators, functions, precision and rounding modes | [util](docs/ref/util.md) |
+| util | `formatter` | 20 | Number formats, shortening, durations, clock, roman and ordinal numbers, text case and replace | [util](docs/ref/util.md) |
+| util | `string` | 17 | Length, substring, replace, contains, pad, repeat, split and more | [util](docs/ref/util.md) |
+| util | `progress` | 7 | Coloured progress bars, percent and fraction | [util](docs/ref/util.md) |
+| util | `changeoutput` | 2 | If-then-else on a comparison (equals, contains, numbers, ranges) | [util](docs/ref/util.md) |
+| util | `random` | 4 | Random integers, decimals, list items and chance | [util](docs/ref/util.md) |
+| data | `custom` | yours | Placeholders defined in `config.toml` | [data](docs/ref/data.md) |
+| data | `parseother` | 3 | A placeholder resolved for another online player | [data](docs/ref/data.md) |
+| data | `playerlist` | 4 | Lists, counts and entries of online players with filters and sorting | [data](docs/ref/data.md) |
+| data | `rel` | 9 | Relational placeholders for two players | [data](docs/ref/data.md) |
+| services | `groups` | 12 | Primary group, prefix, suffix, meta and groups from a groups provider | [services](docs/ref/services.md) |
+| services | `economy` | 14 | Balance, currency and account from an economy provider | [services](docs/ref/services.md) |
+| services | `service` | 17 | Diagnostics: which plugin provides which contract | [services](docs/ref/services.md) |
 
-The commands are documented in [docs/ref/commands.md](docs/ref/commands.md).
+The commands are documented in [docs/ref/commands.md](docs/ref/commands.md). The comparison with PlaceholderAPI is in
+[docs/PLACEHOLDERAPI-COMPARISON.md](docs/PLACEHOLDERAPI-COMPARISON.md).
 
 ## Nested placeholders and escapes
 
@@ -252,30 +273,50 @@ built-ins need both players online, else the text stays as written. Details in
 
 ## Custom placeholders
 
-`[[custom.placeholder]]` entries in `config.toml` become `%custom_<id>%`, served by one expansion
-that is rebuilt on `/papi reload`. An entry is checked once when loaded: a bad entry is skipped
-with a warning in the log, the plugin and the other entries keep working. `id` is 1 to 48 of
-`a-z 0-9 . -` (no `_`, case ignored). Every text may hold nested placeholders. Limits: 512
-entries, 4096 characters per text, 256 values, frames, cases or rules per entry. The full key
-tables are in [docs/ref/data.md](docs/ref/data.md).
+`[[custom.placeholder]]` entries in `config.toml` become `%custom_<id>%`, served by one expansion that is rebuilt
+on `/papi reload`. An entry is checked once when loaded: a bad entry is skipped with a warning in the log (and in
+the answer of `/papi reload`), the plugin and the other entries keep working. Every text may hold nested
+placeholders (`%x_y%` and `{x_y}`); use `\%`, `\{`, `\}` for literal characters. The complete key tables, the
+condition syntax and the limits are in [docs/ref/data.md](docs/ref/data.md#custom-placeholders-from-the-config).
 
-**1. A static text and a format with colours**
+Keys of every entry:
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | string | required | 1 to 48 of `a-z 0-9 . -`, no `_`, case ignored. A duplicate keeps the first entry |
+| `type` | string | `"static"` | `static`, `format`, `list`, `animation`, `conditional` or `map` |
+| `colors` | boolean | `true` for `format`, else `false` | Turn `&` codes in the answer into colours |
+
+Limits: 512 entries, 4096 characters per text, 256 values, frames, cases or rules per entry, 16 conditions per
+`all` / `any`. Intervals are 50 to 3,600,000 ms (`interval_ms`) or the same in ticks of 50 ms
+(`interval_ticks`); give one of them, not both; the default is 1000 ms.
+
+Every example below is run through the real parsing code by a unit test (`src/expansions/data/doc_examples.rs`),
+with the players Steve (ping 40, game mode `creative`) and Alex (ping 90, `survival`).
+
+**static** (key `value`)
 
 ```toml
 [[custom.placeholder]]
 id = "motto"
 type = "static"
 value = "Play fair"
+```
 
+`%custom_motto%` gives `Play fair`.
+
+**format** (key `template`, or `value`; colours on by default)
+
+```toml
 [[custom.placeholder]]
 id = "banner"
 type = "format"
 template = "&6[&e{player_name}&6] &7online: &f{server_online}"
 ```
 
-`%custom_motto%`, `%custom_banner%`.
+`%custom_banner%` gives `[Steve] online: 2` in colours for Steve with two players online.
 
-**2. A list that cycles every five seconds**
+**list** (keys `values`, `mode` = `cycle` / `random` / `index`, `interval_ms` or `interval_ticks`, `index`)
 
 ```toml
 [[custom.placeholder]]
@@ -286,10 +327,10 @@ values = ["Use /home", "Vote for rewards", "Be kind"]
 interval_ms = 5000
 ```
 
-`%custom_tips%` is the current tip, `%custom_tips_2%` the second, `%custom_tips_count%` the
-count. Intervals are 50 to 3,600,000 ms; give `interval_ms` or `interval_ticks`, not both.
+`%custom_tips%` is the current tip (changes every 5 seconds), `%custom_tips_2%` gives `Vote for rewards`,
+`%custom_tips_count%` gives `3`, `%custom_tips_random%` a random tip.
 
-**3. A conditional (first matching rule wins)**
+**conditional** (keys `rules`, `else`; the first matching rule wins)
 
 ```toml
 [[custom.placeholder]]
@@ -304,10 +345,11 @@ all = ["{player_ping} < 150", "{player_name} startswith A"]
 then = "Okay"
 ```
 
-Operators (with spaces around them): `==` `!=` `>` `>=` `<` `<=` `contains` `startswith`
-`endswith`. Numbers on both sides compare as numbers.
+`%custom_rank%` gives `Fast` for Steve and `Okay` for Alex. A rule has `then` and exactly one of `if`, `all`
+(every condition) or `any` (one condition). Operators (with spaces around them): `==` `!=` `>` `>=` `<` `<=`
+`contains` `startswith` `endswith`; numbers on both sides compare as numbers; a leading `!` negates.
 
-**4. A map from a value to a text**
+**map** (keys `cases`, `input`, `default`, `ignore_case`)
 
 ```toml
 [[custom.placeholder]]
@@ -320,9 +362,22 @@ survival = "Surviving"
 creative = "Building"
 ```
 
-`%custom_mode%` maps the player's game mode. Without `input`, `%custom_mode_<input>%` maps the
-text you pass. An animation (`type = "animation"`, `frames`, `mode = "loop"` or `"pingpong"`,
-`interval_ticks`) works like a list, with the same time-driven frame for every player.
+`%custom_mode%` gives `Building` for Steve and `Surviving` for Alex. Without `input`, `%custom_mode_<input>%`
+maps the text you pass.
+
+**animation** (keys `frames`, `mode` = `loop` / `pingpong`, `interval_ms` or `interval_ticks`)
+
+```toml
+[[custom.placeholder]]
+id = "spinner"
+type = "animation"
+mode = "loop"
+frames = ["|", "/", "-", "\\"]
+interval_ticks = 5
+```
+
+`%custom_spinner%` is the current frame (changes every 250 ms, the same for every player), `%custom_spinner_1%`
+gives `|`, `%custom_spinner_count%` gives `4`, `%custom_spinner_frame%` the current number.
 
 ## Optional integration
 
@@ -352,6 +407,8 @@ provides them. Nested `{}` placeholders are gone too, since the host resolves on
 rescans. The `/papi` commands are gone with it.
 
 ## Compatibility with PlaceholderAPI
+
+The full feature-by-feature table is [docs/PLACEHOLDERAPI-COMPARISON.md](docs/PLACEHOLDERAPI-COMPARISON.md).
 
 This plugin follows the structure and the names of PlaceholderAPI where that is possible, so
 text written for it keeps working. It is a new implementation for Soulshale, not a port.
