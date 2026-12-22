@@ -19,7 +19,7 @@ use crate::engine::{Bridge, Registry};
 struct HostBridge;
 
 impl Bridge for HostBridge {
-    fn attach(&self, registry: &Registry, identifier: &str) {
+    fn attach(&self, registry: &Registry, identifier: &str) -> bool {
         let registry = registry.clone();
         let namespace = identifier.to_owned();
         let result = services::register_placeholders(
@@ -31,7 +31,9 @@ impl Bridge for HostBridge {
             soulshale_plugin::warn!(
                 "could not register the placeholder namespace \"{identifier}\": {error}"
             );
+            return false;
         }
+        true
     }
 
     fn detach(&self, identifier: &str) {

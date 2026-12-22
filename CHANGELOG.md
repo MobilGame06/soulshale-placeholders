@@ -9,6 +9,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - Toggling a namespace from several threads could leave the host registration out of step with the expansion state; the host is now reconciled so that its final state always matches the registry, without blocking.
+- A player's task could be started twice at once (join and refresh, respawn and refresh); the second start lost the handle of the first, which then ran for ever. The replaced task is now cancelled, a task started for a player who already left is cancelled, and tasks of players that are no longer online are ended by the refresh.
+- A live value that failed to read stayed in the snapshot for ever. It is now kept for one period only; after a second failure in a row the placeholder is unresolved again.
+- A host that refused to register a namespace was still counted as attached, so the namespace was never retried. It is now retried at the next change of the registry (once per change, no retry loop), and a bridge that changes the registry on every call can no longer keep the reconcile running for ever.
 - The date formatter was quadratic for long runs of equal pattern characters; it is now linear, and the pattern limit of `%time_...%` and `%server_time_...%` is 1024 bytes (was 256).
 
 ### Changed

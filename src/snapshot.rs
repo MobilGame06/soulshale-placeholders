@@ -45,6 +45,11 @@ pub struct LiveData {
     pub statistics: HashMap<String, i32>,
     /// When the task last ran, in milliseconds since the epoch.
     pub updated_ms: i64,
+    /// Bit set of the fields above that are the previous value because the last read failed
+    /// (see `lifecycle::merge_live`); such a value is kept for one period only.
+    pub carried: u32,
+    /// The statistics that are the previous value, by the same rule.
+    pub carried_statistics: Vec<String>,
 }
 
 /// What the snapshot knows about one online player.

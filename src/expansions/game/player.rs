@@ -669,6 +669,7 @@ mod tests {
             ]
             .into(),
             updated_ms: 1,
+            ..Default::default()
         }
     }
 
@@ -812,6 +813,15 @@ mod tests {
         assert_eq!(xp_for_next_level(30), Some(112));
         assert_eq!(xp_for_next_level(31), Some(121));
         assert_eq!(xp_for_next_level(-1), None);
+        assert_eq!(
+            xp_for_next_level(MAX_XP_LEVEL),
+            Some(9 * MAX_XP_LEVEL - 158)
+        );
+        assert_eq!(xp_for_next_level(MAX_XP_LEVEL + 1), None);
+        assert_eq!(xp_for_next_level(1), Some(9));
+        assert_eq!(xp_in_level(MAX_XP_LEVEL, 1.0).map(|x| x.1), Some(0));
+        assert_eq!(xp_in_level(16, 0.5), Some((21, 21)));
+        assert_eq!(xp_in_level(0, f64::INFINITY), None);
         assert_eq!(xp_in_level(0, 0.0), Some((0, 7)));
         assert_eq!(xp_in_level(0, 1.0), Some((7, 0)));
         assert_eq!(xp_in_level(10, -3.0), Some((0, 27)));

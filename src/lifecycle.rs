@@ -35,7 +35,50 @@ pub struct Refresher {
     started_ms: i64,
     /// The per-player tasks that read health, food, XP and statistics on the player's owner:
     /// the task and when it was started (milliseconds).
-    player_tasks: Mutex<HashMap<u128, (TaskId, i64)>>,
+    player_tasks: Mutex<TaskBook<TaskId>>,
+}
+
+/// The tasks by player: one handle and its start time per player. Generic so that its
+/// bookkeeping is tested without a server.
+#[derive(Debug)]
+pub struct TaskBook<T>(HashMap<u128, (T, i64)>);
+
+impl<T> Default for TaskBook<T> {
+    fn default() -> Self {
+        Self(HashMap::new())
+    }
+}
+
+impl<T> TaskBook<T> {
+    /// Remembers a task; returns the one it replaces (the caller cancels it).
+    pub fn replace(&mut self, player: u128, task: T, started_ms: i64) -> Option<T> {
+        self.0.insert(player, (task, started_ms)).map(|(t, _)| t)
+    }
+    pub fn take(&mut self, player: u128) -> Option<T> {
+        self.0.remove(&player).map(|(t, _)| t)
+    }
+    pub fn started(&self, player: u128) -> Option<i64> {
+        self.0.get(&player).map(|(_, s)| *s)
+    }
+    pub fn take_all(&mut self) -> Vec<T> {
+        self.0.drain().map(|(_, (t, _))| t).collect()
+    }
+    /// Removes the tasks of players that are not in `online`.
+    pub fn take_absent(&mut self, online: &[u128]) -> Vec<T> {
+        let gone: Vec<u128> = self
+            .0
+            .keys()
+            .filter(|k| !online.contains(k))
+            .copied()
+            .collect();
+        gone.into_iter().filter_map(|k| self.take(k)).collect()
+    }
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
 }
 
 /// A player's task is restarted when it has not written for this many periods (it ended with
@@ -60,14 +103,25 @@ pub fn task_is_stale(
     now_ms.saturating_sub(last) > limit
 }
 
-/// Combines a fresh read with the previous values: a failed read (`None`) keeps the old value,
-/// and a statistic keeps its old value only while it is still configured.
+/// Combines a fresh read with the previous values: a read that failed keeps the old value for
+/// one period (a read can fail for a moment), but not longer, so a value that can no longer be
+/// read disappears instead of staying for ever. `carried` of the result records which fields
+/// are old. A statistic keeps its old value only while it is still configured.
 pub fn merge_live(mut fresh: LiveData, old: Option<&LiveData>, configured: &[String]) -> LiveData {
     let Some(old) = old else {
         return fresh;
     };
+    fresh.carried = 0;
+    fresh.carried_statistics.clear();
+    let mut bit = 0_u32;
     macro_rules! keep {
-        ($($field:ident),*) => { $( if fresh.$field.is_none() { fresh.$field.clone_from(&old.$field); } )* };
+        ($($field:ident),*) => { $(
+            if fresh.$field.is_none() && old.carried & (1 << bit) == 0 && old.$field.is_some() {
+                fresh.$field.clone_from(&old.$field);
+                fresh.carried |= 1 << bit;
+            }
+            bit += 1;
+        )* };
     }
     keep!(
         health,
@@ -86,11 +140,14 @@ pub fn merge_live(mut fresh: LiveData, old: Option<&LiveData>, configured: &[Str
         held_item,
         held_amount
     );
+    let _ = bit;
     for name in configured {
         if !fresh.statistics.contains_key(name)
+            && !old.carried_statistics.contains(name)
             && let Some(value) = old.statistics.get(name)
         {
             fresh.statistics.insert(name.clone(), *value);
+            fresh.carried_statistics.push(name.clone());
         }
     }
     fresh
@@ -170,7 +227,6 @@ impl Refresher {
     /// other worlds and ends when it is removed. A failure is only logged in debug: the next
     /// refresh tries again.
     pub fn start_player_task(&self, uuid: Uuid) {
-        self.stop_player_task(uuid);
         let settings = self.registry.settings();
         let period = settings.snapshot.player_refresh_ticks.clamp(1, 1200);
         let statistics: Arc<Vec<String>> = Arc::new(
@@ -192,7 +248,16 @@ impl Refresher {
         });
         match task {
             Ok(id) => {
-                lock(&self.player_tasks).insert(uuid.to_u128(), (id, now_ms()));
+                // Two starts at once (join and refresh, respawn and refresh) both get here:
+                // the one that was replaced is cancelled, so no task is ever lost.
+                let replaced = lock(&self.player_tasks).replace(uuid.to_u128(), id, now_ms());
+                if let Some(old) = replaced {
+                    let _ = old.cancel();
+                }
+                // The player may have left while the task was created.
+                if self.snapshot.player(uuid).is_none() {
+                    self.stop_player_task(uuid);
+                }
             }
             Err(error) => {
                 soulshale_plugin::debug!("could not start the player task: {error}");
@@ -202,16 +267,16 @@ impl Refresher {
 
     /// Stops and forgets the task of a player.
     pub fn stop_player_task(&self, uuid: Uuid) {
-        let task = lock(&self.player_tasks).remove(&uuid.to_u128());
-        if let Some((id, _)) = task {
+        let task = lock(&self.player_tasks).take(uuid.to_u128());
+        if let Some(id) = task {
             let _ = id.cancel();
         }
     }
 
     /// Stops every player task.
     pub fn stop_all_player_tasks(&self) {
-        let tasks: Vec<_> = lock(&self.player_tasks).drain().collect();
-        for (_, (id, _)) in tasks {
+        let tasks = lock(&self.player_tasks).take_all();
+        for id in tasks {
             let _ = id.cancel();
         }
     }
@@ -228,10 +293,14 @@ impl Refresher {
     /// Starts tasks for players that have none and restarts those that stopped writing.
     fn heal_player_tasks(&self, online: &[PlayerData], now: i64) {
         let period = self.registry.settings().snapshot.player_refresh_ticks;
+        // Tasks of players that left (a quit that raced with a start) end here.
+        let ids: Vec<u128> = online.iter().map(PlayerData::id).collect();
+        let gone = lock(&self.player_tasks).take_absent(&ids);
+        for id in gone {
+            let _ = id.cancel();
+        }
         for player in online {
-            let started = lock(&self.player_tasks)
-                .get(&player.id())
-                .map(|(_, started)| *started);
+            let started = lock(&self.player_tasks).started(player.id());
             let needs = match started {
                 None => true,
                 Some(started) => task_is_stale(
@@ -586,6 +655,59 @@ mod tests {
         // A clock that went backwards or extreme periods never panic.
         assert!(!task_is_stale(100, Some(200), 0, 20));
         let _ = task_is_stale(i64::MIN, Some(i64::MAX), i64::MIN, u64::MAX);
+    }
+
+    #[test]
+    fn an_old_value_is_kept_for_one_period_only() {
+        let first = LiveData {
+            health: Some(10.0),
+            held_item: Some("minecraft:stone".into()),
+            statistics: [("a".to_owned(), 1)].into(),
+            ..LiveData::default()
+        };
+        let configured = vec!["a".to_owned()];
+        let empty = || LiveData::default();
+        let second = merge_live(empty(), Some(&first), &configured);
+        assert_eq!(second.health, Some(10.0));
+        assert_eq!(second.statistics.get("a"), Some(&1));
+        // The second failure in a row drops it.
+        let third = merge_live(empty(), Some(&second), &configured);
+        assert_eq!(third.health, None);
+        assert_eq!(third.held_item, None);
+        assert!(third.statistics.is_empty());
+        // A read that works in between starts the count again.
+        let ok = LiveData {
+            health: Some(8.0),
+            ..LiveData::default()
+        };
+        let fourth = merge_live(ok, Some(&second), &configured);
+        let fifth = merge_live(empty(), Some(&fourth), &configured);
+        assert_eq!(fifth.health, Some(8.0));
+        assert_eq!(merge_live(empty(), Some(&fifth), &configured).health, None);
+    }
+
+    #[test]
+    fn the_task_book_replaces_and_forgets() {
+        let mut book: TaskBook<u32> = TaskBook::default();
+        assert_eq!(book.replace(1, 10, 0), None);
+        // A second start for the same player hands back the first task to cancel.
+        assert_eq!(book.replace(1, 11, 5), Some(10));
+        assert_eq!(book.started(1), Some(5));
+        assert_eq!(book.take(1), Some(11));
+        assert_eq!(book.take(1), None);
+        // Thousands of joins and quits leave nothing behind.
+        for n in 0..5000_u128 {
+            book.replace(n, n as u32, 0);
+            if n % 2 == 0 {
+                book.take(n);
+            }
+        }
+        assert_eq!(book.len(), 2500);
+        let gone = book.take_absent(&[1, 3]);
+        assert_eq!(gone.len(), 2498);
+        assert_eq!(book.len(), 2);
+        assert_eq!(book.take_all().len(), 2);
+        assert!(book.is_empty());
     }
 
     #[test]

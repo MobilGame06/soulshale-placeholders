@@ -472,6 +472,22 @@ mod tests {
     }
 
     #[test]
+    fn quotes_escapes_and_non_ascii_in_patterns() {
+        assert_eq!(date(0, "'at' HH", 0), "at 00");
+        assert_eq!(date(0, "'abc", 0), "abc");
+        assert_eq!(date(0, "'", 0), "");
+        assert_eq!(date(0, "''", 0), "'");
+        assert_eq!(date(0, "'o''clock' H", 0), "o'clock 0");
+        assert_eq!(date(0, "yy'yy'yy", 0), "70yy70");
+        assert_eq!(date(0, "'ä'yyyy'é", 0), "ä1970é");
+        assert_eq!(date(0, "yyyy日MM月", 0), "1970日01月");
+        assert_eq!(date(0, "'''", 0), "'");
+        assert_eq!(date(0, "", 0), "");
+        // A quote splits a run: the halves are separate tokens.
+        assert_eq!(date(0, "y'|'yyyy", 0), "y|1970");
+    }
+
+    #[test]
     fn runs_split_into_tokens_as_before() {
         assert_eq!(date(0, "yyyyyy", 0), "197070");
         assert_eq!(date(0, "yyyyyyy", 0), "197070y");

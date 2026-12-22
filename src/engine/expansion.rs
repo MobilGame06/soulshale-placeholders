@@ -186,8 +186,9 @@ pub struct ExpansionInfo {
 
 /// Connects the registry to the host: called when a namespace becomes (un)available.
 pub trait Bridge: Send + Sync {
-    /// Makes `identifier` answer on the host. Called again to replace an earlier registration.
-    fn attach(&self, registry: &Registry, identifier: &str);
+    /// Makes `identifier` answer on the host. Returns false when the host refused: the registry
+    /// then does not count the namespace as attached and tries again at the next change.
+    fn attach(&self, registry: &Registry, identifier: &str) -> bool;
     /// Removes the host registration of `identifier`.
     fn detach(&self, identifier: &str);
 }
@@ -222,6 +223,9 @@ struct Inner {
     /// Set after every change of `entries`; cleared by the thread that reconciles the host.
     dirty: AtomicBool,
 }
+
+/// The most reconcile passes one call to [`Registry::sync_bridge`] makes.
+const MAX_RECONCILE_PASSES: u32 = 1000;
 
 fn read<T>(lock: &RwLock<T>) -> RwLockReadGuard<'_, T> {
     lock.read().unwrap_or_else(|e| e.into_inner())
@@ -301,6 +305,7 @@ impl Registry {
     /// `try_lock` and leaves the work to the outer call).
     fn sync_bridge(&self) {
         self.0.dirty.store(true, Ordering::SeqCst);
+        let mut passes = 0_u32;
         loop {
             let mut bridged = match self.0.bridged.try_lock() {
                 Ok(guard) => guard,
@@ -309,6 +314,12 @@ impl Registry {
             };
             while self.0.dirty.swap(false, Ordering::SeqCst) {
                 self.reconcile(&mut bridged);
+                passes += 1;
+                if passes >= MAX_RECONCILE_PASSES {
+                    // A bridge that changes the registry on every call would never end.
+                    soulshale_plugin::warn!("the host bridge keeps changing the registry");
+                    return;
+                }
             }
             drop(bridged);
             // A mutation may have marked the state between the last check and the unlock,
@@ -334,8 +345,10 @@ impl Registry {
             bridge.detach(&id);
         }
         for id in wanted {
-            if bridged.insert(id.clone()) {
-                bridge.attach(self, &id);
+            // Each namespace is tried once per pass: a refusing host costs one call per
+            // change of the registry, not a loop. A refused namespace is not claimed.
+            if !bridged.contains(&id) && bridge.attach(self, &id) {
+                bridged.insert(id);
             }
         }
     }
@@ -1007,8 +1020,9 @@ mod tests {
     struct Recorder(Mutex<Vec<String>>);
 
     impl Bridge for Recorder {
-        fn attach(&self, _: &Registry, id: &str) {
+        fn attach(&self, _: &Registry, id: &str) -> bool {
             self.0.lock().unwrap().push(format!("+{id}"));
+            true
         }
         fn detach(&self, id: &str) {
             self.0.lock().unwrap().push(format!("-{id}"));
@@ -1055,11 +1069,12 @@ mod tests {
     }
 
     impl Bridge for FakeHost {
-        fn attach(&self, _: &Registry, id: &str) {
+        fn attach(&self, _: &Registry, id: &str) -> bool {
             self.enter();
             std::thread::yield_now();
             self.attached.lock().unwrap().insert(id.to_owned());
             self.leave();
+            true
         }
         fn detach(&self, id: &str) {
             self.enter();
@@ -1127,16 +1142,79 @@ mod tests {
         }
     }
 
+    /// A host that refuses while `refuse` is set and counts the attach calls.
+    #[derive(Default)]
+    struct Refusing {
+        refuse: AtomicBool,
+        attaches: std::sync::atomic::AtomicUsize,
+        attached: Mutex<BTreeSet<String>>,
+    }
+
+    impl Bridge for Refusing {
+        fn attach(&self, _: &Registry, id: &str) -> bool {
+            self.attaches.fetch_add(1, Ordering::SeqCst);
+            if self.refuse.load(Ordering::SeqCst) {
+                return false;
+            }
+            self.attached.lock().unwrap().insert(id.to_owned());
+            true
+        }
+        fn detach(&self, id: &str) {
+            self.attached.lock().unwrap().remove(id);
+        }
+    }
+
+    #[test]
+    fn a_namespace_the_host_refused_is_not_claimed_and_is_retried_at_the_next_change() {
+        let r = registry();
+        let host = Arc::new(Refusing::default());
+        host.refuse.store(true, Ordering::SeqCst);
+        r.set_bridge(host.clone());
+        r.register(fake("a", |_, _| None), "t").unwrap();
+        // One attempt per change, no retry loop.
+        assert_eq!(host.attaches.load(Ordering::SeqCst), 1);
+        assert!(r.0.bridged.lock().unwrap().is_empty());
+        host.refuse.store(false, Ordering::SeqCst);
+        r.register(fake("b", |_, _| None), "t").unwrap();
+        assert_eq!(*host.attached.lock().unwrap(), enabled_ids(&r));
+        assert_eq!(*r.0.bridged.lock().unwrap(), enabled_ids(&r));
+        // Disabling a namespace that was never attached still ends in step.
+        host.refuse.store(true, Ordering::SeqCst);
+        r.register(fake("c", |_, _| None), "t").unwrap();
+        assert!(!r.0.bridged.lock().unwrap().contains("c"));
+        r.set_enabled("c", false);
+        assert_eq!(*r.0.bridged.lock().unwrap(), enabled_ids(&r));
+    }
+
+    #[test]
+    fn a_bridge_that_changes_the_registry_on_every_call_ends() {
+        struct Churn(std::sync::atomic::AtomicUsize);
+        impl Bridge for Churn {
+            fn attach(&self, r: &Registry, _: &str) -> bool {
+                let n = self.0.fetch_add(1, Ordering::SeqCst);
+                let id: &'static str = Box::leak(format!("n{n}").into_boxed_str());
+                let _ = r.register(fake(id, |_, _| None), "t");
+                true
+            }
+            fn detach(&self, _: &str) {}
+        }
+        let r = registry();
+        r.set_bridge(Arc::new(Churn(Default::default())));
+        r.register(fake("seed", |_, _| None), "t").unwrap();
+        assert!(r.len() >= 2);
+    }
+
     #[test]
     fn a_bridge_that_calls_back_into_the_registry_does_not_deadlock() {
         struct Reentrant(Mutex<BTreeSet<String>>);
         impl Bridge for Reentrant {
-            fn attach(&self, r: &Registry, id: &str) {
+            fn attach(&self, r: &Registry, id: &str) -> bool {
                 self.0.lock().unwrap().insert(id.to_owned());
                 if id == "a" {
                     // Registering from inside the host call: handled by the outer call.
                     r.register(fake("b", |_, _| None), "t").unwrap();
                 }
+                true
             }
             fn detach(&self, id: &str) {
                 self.0.lock().unwrap().remove(id);
@@ -1163,9 +1241,10 @@ mod tests {
             registry: OnceLock<Registry>,
         }
         impl Bridge for Waiting {
-            fn attach(&self, r: &Registry, id: &str) {
+            fn attach(&self, r: &Registry, id: &str) -> bool {
                 let _ = self.registry.set(r.clone());
                 self.attached.lock().unwrap().insert(id.to_owned());
+                true
             }
             fn detach(&self, id: &str) {
                 self.attached.lock().unwrap().remove(id);
