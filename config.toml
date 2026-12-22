@@ -48,3 +48,42 @@ disabled = []
 # id = "motto"              # %custom_motto%
 # type = "static"           # static (default), list, conditional, map
 # value = "Play fair"
+#
+# More kinds (every text may hold nested placeholders; `&` colour codes work in `format`):
+#
+# [[custom.placeholder]]
+# id = "tips"                # %custom_tips% cycles, %custom_tips_2% is the second one
+# type = "list"              # mode = "cycle" (default), "random" or "index"
+# values = ["Use /home", "Vote for rewards", "Be kind"]
+# interval_ms = 5000         # or interval_ticks = 100
+#
+# [[custom.placeholder]]
+# id = "spinner"             # %custom_spinner%
+# type = "animation"         # mode = "loop" (default) or "pingpong"
+# frames = ["|", "/", "-", "\\"]
+# interval_ticks = 5
+#
+# [[custom.placeholder]]
+# id = "rank"                # %custom_rank%
+# type = "conditional"       # first matching rule wins; ops: == != > >= < <= contains
+# else = "Newcomer"          # startswith endswith (numbers compare as numbers)
+# [[custom.placeholder.rules]]
+# if = "{player_ping} < 50"
+# then = "Fast"
+# [[custom.placeholder.rules]]
+# all = ["{player_ping} < 150", "{player_name} startswith A"]   # or: any = [...]
+# then = "Okay"
+#
+# [[custom.placeholder]]
+# id = "mode"                # %custom_mode%
+# type = "map"
+# input = "{player_gamemode}"   # without input: %custom_mode_<input>%
+# default = "Unknown"
+# [custom.placeholder.cases]
+# survival = "Surviving"
+# creative = "Building"
+#
+# [[custom.placeholder]]
+# id = "banner"
+# type = "format"
+# template = "&6[&e{player_name}&6] &7online: &f{server_online}"
