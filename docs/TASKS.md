@@ -68,7 +68,7 @@ impl Context { pub fn resolve(&self, text: &str) -> String  /* nested, depth-lim
 | P0 | `player`, `server`, `world`, `time` expansions | game |
 | P0 | `math`, `formatter`, `string`, `progress`, `changeoutput`, `random`, `animation` | util |
 | P0 | `custom` (config-defined: static, list, conditional, map), `parseother`, `playerlist`, `rel` | data |
-| P0 | `groups` (prefix/suffix/meta/groups via Groups contract), `economy` (balance via Economy contract), `vault`-compatible names | services |
+| P0 | `groups` (prefix/suffix/meta/groups via Groups contract), `economy` (balance via Economy contract) | services |
 | P1 | Relational placeholders `%rel_<ns>_<params>%` through our API and `/papi parserel` | data |
 | P1 | Debug mode, per-expansion enable switch, expansion config sections | core |
 | P1 | `luckperms` namespace inside soulshale-perms (22 LuckPerms placeholders) | perms agent |

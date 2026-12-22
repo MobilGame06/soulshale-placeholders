@@ -12,7 +12,6 @@ use soulshale_plugin::services::{Contract, ProviderInfo, ServicePriority};
 use super::economy::EconomyExpansion;
 use super::groups::GroupsExpansion;
 use super::providers::ServiceExpansion;
-use super::vault::VaultExpansion;
 use super::{EconomySource, GroupsSource, Holder, ProvidersSource, Reply, Unavailable, Value};
 use crate::engine::{Registry, format};
 use crate::settings::Settings;
@@ -42,17 +41,6 @@ pub(super) fn economy_registry(fake: Arc<FakeEconomy>) -> (Registry, Uuid) {
     let (registry, uuid) = registry();
     registry
         .register(Arc::new(EconomyExpansion::new(fake)), "test")
-        .expect("registers");
-    (registry, uuid)
-}
-
-pub(super) fn vault_registry(
-    groups: Arc<FakeGroups>,
-    economy: Arc<FakeEconomy>,
-) -> (Registry, Uuid) {
-    let (registry, uuid) = registry();
-    registry
-        .register(Arc::new(VaultExpansion::new(groups, economy)), "test")
         .expect("registers");
     (registry, uuid)
 }

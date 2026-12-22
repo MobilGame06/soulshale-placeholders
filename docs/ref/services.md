@@ -1,6 +1,6 @@
 # Services expansions
 
-Four built-in expansions talk to other plugins through the host's standard contracts. All of
+Three built-in expansions talk to other plugins through the host's standard contracts. All of
 them are optional: no other plugin is required, and none of them is a dependency of any
 plugin.
 
@@ -55,18 +55,12 @@ them; the usual `translate_colors` setting applies.
 A NaN or infinite balance is a broken provider and answers nothing. A currency named
 `fixed`, `commas` or `formatted` is reached as `balance_fixed_fixed` and so on.
 
-## `vault` (names of PlaceholderAPI's Vault expansion)
+## Permission checks
 
-Answered over the groups and economy contracts so scripts written for Paper keep working:
-`eco_balance` (whole units, cut not rounded), `eco_balance_fixed` (rounded to whole units),
-`eco_balance_formatted`, `eco_balance_commas`, `prefix`, `suffix`, `group`, `rank`, `groups`,
-`groupprefix`, `groupsuffix`, `rankprefix`, `ranksuffix` (decoration of the primary group),
-`hasgroup_<group>`, `inprimarygroup_<group>`.
-
-Unavailable: `vault_has_<permission>`. The SDK's permission check needs a player handle and
+There is no `%permission_has_<node>%`. The SDK's permission check needs a player handle and
 documents no thread rule, and placeholders are resolved on any thread, so it is not called.
-For the same reason there is no `%permission_has_<node>%`. Use the permission plugin's own
-namespace (`%perms_...%`) or the permission check of your command or plugin.
+Use the permission plugin's own namespace (`%perms_...%`) or the permission check of your
+command or plugin.
 
 ## `service` (diagnostics)
 

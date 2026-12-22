@@ -1,7 +1,7 @@
 # Soulshale Placeholders
 
 A PlaceholderAPI-style plugin for a [Soulshale](https://soulshale.org) server. It is a native
-Soulshale plugin written in Rust. It adds a registry of expansions, 18 built-in expansions,
+Soulshale plugin written in Rust. It adds a registry of expansions, 17 built-in expansions,
 nested and relational placeholders, text and number formatting, placeholders you define in the
 config, a `/papi` command tree and a text API.
 
@@ -14,9 +14,9 @@ needs plugin API `1.0`.
 
 - **Two syntaxes.** `%identifier_params%` and `{identifier_params}`. The identifier is
   case-insensitive, the parameters keep their case.
-- **18 built-in expansions** in four groups: game (`player`, `server`, `world`, `time`), util
+- **17 built-in expansions** in four groups: game (`player`, `server`, `world`, `time`), util
   (`math`, `formatter`, `string`, `progress`, `changeoutput`, `random`), data (`custom`,
-  `parseother`, `playerlist`, `rel`) and services (`groups`, `economy`, `vault`, `service`).
+  `parseother`, `playerlist`, `rel`) and services (`groups`, `economy`, `service`).
 - **Nested placeholders.** `%math_{player_ping}/2%`: the inner placeholder is resolved first.
   Depth and output length are bounded.
 - **Relational placeholders.** `%rel_distance%` and `%rel_<namespace>_<params>%` for two players.
@@ -25,7 +25,7 @@ needs plugin API `1.0`.
 - **Host integration.** Every enabled namespace is registered with the Soulshale host, so other
   plugins resolve `%player_name%` and the rest through the host's placeholder service.
 - **Optional services.** When a groups or economy provider is installed (for example
-  `soulshale-perms`), the `groups`, `economy` and `vault` expansions answer. Without one they
+  `soulshale-perms`), the `groups` and `economy` expansions answer. Without one they
   stay silent.
 - **`/papi` commands** (alias `/placeholderapi`): help, version, list, info, parse, bcparse,
   parserel, reload, enable, disable, unregister, dump, debug. Messages in English and German.
@@ -41,8 +41,8 @@ needs plugin API `1.0`.
 3. Operators get every `/papi` node by default. Other players need the nodes granted through a
    permissions plugin (see [Commands and permission nodes](#commands-and-permission-nodes)).
 
-No other plugin is needed. Install a permissions or economy plugin if you want the `groups`,
-`economy` and `vault` expansions to answer.
+No other plugin is needed. Install a permissions or economy plugin if you want the `groups` and
+`economy` expansions to answer.
 
 ## Quick start
 
@@ -180,7 +180,7 @@ Output and safety:
 
 ## Expansions
 
-18 built-in expansions. The full placeholder tables are in the reference pages.
+17 built-in expansions. The full placeholder tables are in the reference pages.
 
 | Group | Expansion | What it answers | Reference |
 |---|---|---|---|
@@ -200,7 +200,6 @@ Output and safety:
 | data | `rel` | Relational placeholders for two players | [data](docs/ref/data.md) |
 | services | `groups` | Primary group, prefix, suffix, meta and groups from a groups provider | [services](docs/ref/services.md) |
 | services | `economy` | Balance, currency and account from an economy provider | [services](docs/ref/services.md) |
-| services | `vault` | The names of PlaceholderAPI's Vault expansion, over groups and economy | [services](docs/ref/services.md) |
 | services | `service` | Diagnostics: which plugin provides which contract | [services](docs/ref/services.md) |
 
 The commands are documented in [docs/ref/commands.md](docs/ref/commands.md).
@@ -331,11 +330,14 @@ text you pass. An animation (`type = "animation"`, `frames`, `mode = "loop"` or 
 need nothing else.
 
 **With a permissions or economy plugin** (`soulshale-perms`, or any plugin that provides the
-host's groups or economy contract), the `groups`, `economy` and `vault` expansions answer:
-`%groups_prefix%`, `%groups_primary%`, `%economy_balance%`, `%vault_group%` and so on. These
+host's groups or economy contract), the `groups` and `economy` expansions answer:
+`%groups_prefix%`, `%groups_primary%`, `%economy_balance%` and so on. These
 expansions are always registered, so they appear in `/papi list`, but while there is no provider
 a placeholder stays as written (for example `%groups_prefix%`) and never prints an error.
 Providers may come and go at runtime; the next request picks up the change.
+
+No Vault or other Paper-plugin expansions are shipped. With the Open Bukkit Layer, PlaceholderAPI
+expansions of Paper plugins reach native plugins through the host anyway.
 
 **`soulshale-perms` never depends on this plugin.** It registers its own namespaces `perms` and
 `luckperms` with the host, and the host resolves `%perms_...%` and `%luckperms_...%` for whoever
@@ -357,7 +359,7 @@ text written for it keeps working. It is a new implementation for Soulshale, not
 Cloned: the `%identifier_params%` syntax, the expansion registry and `/papi` commands
 (`parse`, `bcparse`, `parserel`, `list`, `info`, `reload`, `version`, `enable`, `disable`,
 `dump`, `debug`), relational placeholders, `parseother`, `playerlist`, the util group (math,
-formatter, string, progress, changeoutput, random), the `vault` names, and nested placeholders.
+formatter, string, progress, changeoutput, random), and nested placeholders.
 `{}` brackets are supported as in the Soulshale host.
 
 Differences:
@@ -449,7 +451,7 @@ permissions plugin's own namespace for permission checks.
 - Unit tests cover the engine, the util expansions and the data expansions.
 - Values are up to `snapshot.refresh_ticks` old.
 - `%server_motd%` never resolves (the host provides no getter).
-- No `vault_has_<permission>` and no `%permission_has_<node>%`: the check needs a player handle and
+- No `%permission_has_<node>%`: the check needs a player handle and
   documents no thread rule.
 - The host has no wildcard expansion; see the permission nodes above.
 

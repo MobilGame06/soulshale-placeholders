@@ -1,9 +1,7 @@
 //! Adversarial tests of the services group: odd provider answers pass through as plain text,
 //! broken numbers answer nothing, and a missing provider never prints anything.
 
-use super::fakes::{
-    FakeEconomy, FakeGroups, FakeProviders, economy_registry, groups_registry, vault_registry,
-};
+use super::fakes::{FakeEconomy, FakeGroups, FakeProviders, economy_registry, groups_registry};
 
 #[test]
 fn provider_text_passes_through_unchanged() {
@@ -52,15 +50,6 @@ fn broken_balances_answer_nothing() {
             assert_eq!(r.value("economy", p, Some(player)), None, "{p} {bad}");
         }
     }
-    let (r, player) = vault_registry(FakeGroups::new(), f.clone());
-    for p in [
-        "eco_balance",
-        "eco_balance_fixed",
-        "eco_balance_commas",
-        "eco_balance_formatted",
-    ] {
-        assert_eq!(r.value("vault", p, Some(player)), None, "{p}");
-    }
 }
 
 #[test]
@@ -82,17 +71,6 @@ fn extreme_balances_are_bounded_and_never_panic() {
                     !out.contains("NaN") && !out.contains("inf"),
                     "{p} {v}: {out}"
                 );
-            }
-        }
-        let (r, player) = vault_registry(FakeGroups::new(), f.clone());
-        for p in [
-            "eco_balance",
-            "eco_balance_fixed",
-            "eco_balance_commas",
-            "eco_balance_formatted",
-        ] {
-            if let Some(out) = r.value("vault", p, Some(player)) {
-                assert!(out.len() < 1000, "{p} {v}: {}", out.len());
             }
         }
     }
@@ -123,17 +101,6 @@ fn no_provider_means_the_text_stays() {
     ] {
         assert_eq!(r.value("groups", p, Some(player)), None, "{p}");
     }
-    let (r, player) = vault_registry(FakeGroups::unavailable(), FakeEconomy::unavailable());
-    for p in [
-        "eco_balance",
-        "prefix",
-        "group",
-        "rank",
-        "groups",
-        "hasgroup_x",
-    ] {
-        assert_eq!(r.value("vault", p, Some(player)), None, "{p}");
-    }
     let _ = FakeProviders::new();
 }
 
@@ -144,8 +111,7 @@ fn hostile_parameters_never_panic() {
     f.set_all(&["admin", "Mod", "x"]);
     let e = FakeEconomy::new();
     e.set_balance("", 1.0);
-    let (r, player) = vault_registry(f.clone(), e.clone());
-    let (rg, _) = groups_registry(f);
+    let (rg, player) = groups_registry(f);
     let (re, _) = economy_registry(e);
     let big = "_".repeat(10_000);
     let params = [
@@ -173,7 +139,7 @@ fn hostile_parameters_never_panic() {
         big.as_str(),
     ];
     for p in params {
-        for id_r in [(&r, "vault"), (&rg, "groups"), (&re, "economy")] {
+        for id_r in [(&rg, "groups"), (&re, "economy")] {
             let _ = id_r.0.value(id_r.1, p, Some(player));
             let _ = id_r.0.value(id_r.1, p, None);
         }

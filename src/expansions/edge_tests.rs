@@ -188,7 +188,6 @@ fn prefixes() -> Vec<&'static str> {
         "rel_",
         "groups_",
         "economy_",
-        "vault_",
     ]
 }
 

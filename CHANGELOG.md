@@ -15,13 +15,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Bridge to the Soulshale host: every enabled namespace is registered with the host's placeholder
   service, and namespaces of other plugins (`perms`, `luckperms`, ...) are asked from the host, so
   they also work inside nested placeholders.
-- 18 built-in expansions: `player`, `server`, `world`, `time`, `math`, `formatter`, `string`,
+- 17 built-in expansions: `player`, `server`, `world`, `time`, `math`, `formatter`, `string`,
   `progress`, `changeoutput`, `random`, `custom`, `parseother`, `playerlist`, `rel`, `groups`,
-  `economy`, `vault` and `service`.
+  `economy` and `service`.
 - Relational placeholders (`%rel_...%`) for two players.
 - Config-defined placeholders (`%custom_<id>%`) of the kinds `static`, `format`, `list`,
   `animation`, `conditional` and `map`.
-- Optional integration: the `groups`, `economy` and `vault` expansions answer when a groups or
+- Optional integration: the `groups` and `economy` expansions answer when a groups or
   economy provider (for example `soulshale-perms`) is installed, and stay silent otherwise.
 - `/papi` (alias `/placeholderapi`) with help, version, list, info, parse, bcparse, parserel,
   reload, enable, disable, unregister, dump and debug, in English and German, with one permission

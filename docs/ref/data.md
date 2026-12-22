@@ -2,7 +2,7 @@
 
 All four work without any other plugin. They read the snapshot of online players and ask other
 namespaces through the registry, so anything that resolves (`player`, `server`, `perms`,
-`vault`, ...) can be used inside them.
+`luckperms`, ...) can be used inside them.
 
 ## `custom`: placeholders from the config
 

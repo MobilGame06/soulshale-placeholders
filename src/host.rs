@@ -5,7 +5,7 @@
 //! through this plugin. The host resolves one level and never rescans; our provider closure
 //! first resolves `{}` placeholders nested in the parameters, which is the added value. In
 //! the other direction, namespaces this plugin does not hold are asked from the host
-//! (`services::placeholder`), so other plugins' namespaces (`perms`, `luckperms`, `vault`)
+//! (`services::placeholder`), so other plugins' namespaces (`perms`, `luckperms`)
 //! work inside nested resolution too. The depth counter of the registry bounds every loop
 //! that goes through the host and back.
 

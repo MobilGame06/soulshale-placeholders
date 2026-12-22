@@ -1,4 +1,4 @@
-//! The `services` group: `groups`, `economy`, `vault` and `service` over the host contracts.
+//! The `services` group: `groups`, `economy` and `service` over the host contracts.
 //!
 //! Everything here is optional. The server may have a groups provider (for example
 //! `soulshale-perms`), an economy provider, both or neither. Each expansion is always
@@ -22,7 +22,6 @@ use crate::snapshot::Snapshot;
 mod economy;
 mod groups;
 mod providers;
-mod vault;
 
 /// A provider call that did not produce an answer: no provider, or the call failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,9 +163,8 @@ pub fn all(_settings: &Settings, _snapshot: &Snapshot) -> Vec<Arc<dyn Expansion>
     let groups: Arc<dyn GroupsSource> = Arc::new(HostGroups);
     let economy: Arc<dyn EconomySource> = Arc::new(HostEconomy);
     vec![
-        Arc::new(groups::GroupsExpansion::new(groups.clone())),
-        Arc::new(economy::EconomyExpansion::new(economy.clone())),
-        Arc::new(vault::VaultExpansion::new(groups, economy)),
+        Arc::new(groups::GroupsExpansion::new(groups)),
+        Arc::new(economy::EconomyExpansion::new(economy)),
         Arc::new(providers::ServiceExpansion::new(
             Arc::new(HostProviders),
             Arc::new(HostEconomy),
@@ -185,10 +183,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn all_registers_the_four_expansions_without_a_host() {
+    fn all_registers_the_three_expansions_without_a_host() {
         let list = all(&Settings::default(), &Snapshot::new());
         let ids: Vec<_> = list.iter().map(|e| e.identifier().to_owned()).collect();
-        assert_eq!(ids, ["groups", "economy", "vault", "service"]);
+        assert_eq!(ids, ["groups", "economy", "service"]);
         for e in &list {
             assert!(!e.placeholders().is_empty());
             assert!(e.persist());

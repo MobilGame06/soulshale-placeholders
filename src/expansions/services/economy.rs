@@ -15,8 +15,6 @@ use crate::settings::Settings;
 /// Most fractional digits ever printed.
 const MAX_DIGITS: usize = 15;
 
-// Logic shared with the `vault` expansion.
-
 /// The balance of a player; NaN and infinite values are not answers.
 pub(super) fn balance(src: &dyn EconomySource, player: Uuid, currency: &str) -> Reply<f64> {
     let value = src.balance(player, currency)?;

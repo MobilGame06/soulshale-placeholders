@@ -11,8 +11,6 @@ use crate::engine::{Context, Expansion};
 /// Separator of lists when none is given.
 pub(super) const DEFAULT_SEPARATOR: &str = ", ";
 
-// Logic shared with the `vault` expansion.
-
 /// A text value of a holder; no value is the empty text.
 pub(super) fn text(src: &dyn GroupsSource, holder: Holder<'_>, value: Value<'_>) -> Reply<String> {
     src.value(holder, value).map(Option::unwrap_or_default)
@@ -31,12 +29,6 @@ pub(super) fn groups_of(src: &dyn GroupsSource, player: Uuid) -> Reply<Vec<Strin
 /// Whether the player is in `group` (case-insensitive).
 pub(super) fn is_in(src: &dyn GroupsSource, player: Uuid, group: &str) -> Reply<bool> {
     Ok(src.of(player)?.iter().any(|g| same_name(g, group)))
-}
-
-/// Whether `group` is the player's primary group (case-insensitive).
-pub(super) fn is_primary(src: &dyn GroupsSource, player: Uuid, group: &str) -> Reply<bool> {
-    let primary = primary(src, player)?;
-    Ok(!primary.is_empty() && same_name(&primary, group))
 }
 
 /// The spelling of `name` the provider uses, when it lists the group; else `name` as given.
