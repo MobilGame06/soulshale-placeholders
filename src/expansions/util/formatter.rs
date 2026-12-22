@@ -5,7 +5,8 @@
 //! `ordinal` are additions. See `docs/ref/util.md` for every form.
 
 use super::{
-    MAX_OUTPUT_CHARS, Rounding, args, parse_num, parse_precision_mode, round_to, strip_op,
+    MAX_OUTPUT_CHARS, Rounding, alias, args, parse_num, parse_precision_mode, replace_bounded,
+    round_to, strip_op,
 };
 use crate::engine::{Context, format};
 
@@ -350,10 +351,7 @@ fn text_op(rest: &str) -> Option<String> {
     }
     if let Some(t) = strip_op(rest, "replace") {
         let (a, text) = args(t, 2)?;
-        if a[0].is_empty() {
-            return None;
-        }
-        return cap(text.replace(a[0], a[1]));
+        return replace_bounded(text, &alias(a[0]), &alias(a[1]), MAX_OUTPUT_CHARS * 16);
     }
     if let Some(t) = strip_op(rest, "substring") {
         let (a, text) = args(t, 1)?;
@@ -377,10 +375,6 @@ fn text_op(rest: &str) -> Option<String> {
         return Some(chars[start..end].iter().collect());
     }
     None
-}
-
-fn cap(s: String) -> Option<String> {
-    (s.chars().count() <= MAX_OUTPUT_CHARS * 16).then_some(s)
 }
 
 #[derive(Clone, Copy)]

@@ -198,9 +198,21 @@ messages! {
 
 /// Escapes text so MiniMessage prints it literally. The backslash is escaped too: otherwise
 /// the input `\<click:...>` would become `\\<click:...>`, an escaped backslash followed by a
-/// live tag.
+/// live tag. A `§` is dropped (Text::mini shows a whole message as raw markup when it sees a
+/// legacy code, so one `§a` in a name would print every tag of the line) and control characters
+/// become `?`, so an echoed argument cannot start a new chat line.
 pub fn escape(text: &str) -> String {
-    text.replace('\\', "\\\\").replace('<', "\\<")
+    let mut out = String::with_capacity(text.len() + 8);
+    for c in text.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '<' => out.push_str("\\<"),
+            '\u{a7}' => {}
+            c if c.is_control() => out.push('?'),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// Replaces `{0}`, `{1}`, ... in a template in one pass: text inside an argument is never
@@ -313,6 +325,12 @@ mod tests {
         assert!(out.ends_with("\\<red>boom"), "{out}");
         let out = render(Lang::De, Msg::Error, &["\\<click:run_command:x>"]);
         assert!(out.ends_with("\\\\\\<click:run_command:x>"), "{out}");
+    }
+
+    #[test]
+    fn legacy_codes_and_control_characters_are_neutralised() {
+        let out = render(Lang::En, Msg::Error, &["a\u{a7}ab\nc\0d"]);
+        assert!(out.ends_with("<red>aab?c?d"), "{out:?}");
     }
 
     #[test]

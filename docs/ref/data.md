@@ -20,7 +20,9 @@ comparisons per `all` / `any`. Everything above is rejected at load.
 
 Every text (`value`, frames, `then`, ...) may hold nested placeholders (`%x_y%` and `{x_y}`);
 they are resolved when asked, one level deeper. A placeholder that refers to itself (directly or
-through others) stops at `[general] max_depth` and leaves the inner token as written. Use `\%`,
+through others) stops at `[general] max_depth` and leaves the inner token as written. One top-level placeholder
+evaluates at most 2000 custom placeholders in total; the rest stay as written (entries that repeat
+each other would otherwise cost 100^depth evaluations). Use `\%`,
 `\{`, `\}` for literal characters. A scalar (number, boolean) is accepted where text is expected.
 
 | `type` | Keys | Placeholders |
@@ -42,7 +44,8 @@ A rule has `then` and exactly one of `if = "<left> <op> <right>"`, `all = [..]` 
 condition), `any = [..]` (one of them). The first rule that holds wins. Operators (spaces
 around them are required): `==` `!=` `>` `>=` `<` `<=` `contains` `startswith` `endswith`
 (words in any letter case). Both sides are resolved first and trimmed; write a side in
-`"quotes"` to keep spaces or compare with an empty text. When both sides are numbers they are
+`"quotes"` to keep spaces or compare with an empty text; an operator inside quotes is text
+(`"a == b" == c`). When both sides are numbers they are
 compared as numbers (`10 > 9`, `1.0 == 1`), otherwise `==` and `!=` compare text exactly and the
 ordering operators are false; `contains`, `startswith`, `endswith` are case sensitive. A
 condition without operator is a boolean (`true false yes no on off 1 0`); a leading `!` negates

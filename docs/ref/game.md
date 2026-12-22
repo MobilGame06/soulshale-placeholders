@@ -131,5 +131,5 @@ Needs no player. Uses the configured offset.
 | `%time_utc_<pattern>%` | now in UTC with a pattern | |
 | `%time_<pattern>%` | now with a pattern; case matters (`MM` month, `mm` minute) | `%time_dd.MM.yyyy%` |
 
-A pattern needs at least one date token (or quoted text), so `%time_qrz%` stays unresolved. Fixed keywords win
+A pattern is at most 256 bytes (also for `%server_time_<pattern>%`). It needs at least one date token (or quoted text), so `%time_qrz%` stays unresolved. Fixed keywords win
 over patterns of the same name.

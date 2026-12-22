@@ -85,10 +85,7 @@ impl Comparison {
             return Err("empty condition".into());
         }
         let lower = body.to_ascii_lowercase();
-        let found = OPERATORS
-            .iter()
-            .filter_map(|(pattern, op)| lower.find(pattern).map(|at| (at, pattern.len(), *op)))
-            .min_by_key(|(at, _, _)| *at);
+        let found = find_operator(&lower, true).or_else(|| find_operator(&lower, false));
         match found {
             Some((at, len, op)) => Ok(Self {
                 negate,
@@ -121,6 +118,26 @@ impl Comparison {
         };
         result != self.negate
     }
+}
+
+/// The first operator in `lower` (ASCII lower-cased text). With `skip_quoted` an operator inside
+/// `"quotes"` is text, so `"a == b" == c` compares the quoted text with `c`.
+fn find_operator(lower: &str, skip_quoted: bool) -> Option<(usize, usize, Op)> {
+    let mut quoted = false;
+    for (at, byte) in lower.bytes().enumerate() {
+        if skip_quoted && byte == b'"' {
+            quoted = !quoted;
+        }
+        if quoted || !matches!(byte, b' ') {
+            continue;
+        }
+        for (pattern, op) in OPERATORS {
+            if lower[at..].starts_with(pattern) {
+                return Some((at, pattern.len(), op));
+            }
+        }
+    }
+    None
 }
 
 /// One side of a comparison: resolved, and trimmed unless it was written in `"quotes"`.
@@ -351,6 +368,27 @@ fn nth(list: &[String], at: f64, cx: &Context<'_>) -> Option<String> {
         None
     };
     Some(found.map(|v| cx.resolve(v)).unwrap_or_default())
+}
+
+/// How many custom placeholders one top-level placeholder may evaluate in total. The depth
+/// limit alone does not bound the work: entries that repeat each other 100 times are 100^depth
+/// evaluations. When the budget is spent the remaining tokens stay as written.
+const WORK_BUDGET: u32 = 2000;
+
+thread_local! {
+    static BUDGET: std::cell::Cell<u32> = const { std::cell::Cell::new(WORK_BUDGET) };
+}
+
+/// Takes one evaluation from the budget of the running top-level placeholder.
+fn spend(depth: usize) -> bool {
+    BUDGET.with(|b| {
+        if depth == 0 {
+            b.set(WORK_BUDGET);
+        }
+        let left = b.get();
+        b.set(left.saturating_sub(1));
+        left > 0
+    })
 }
 
 static COUNTER: AtomicU64 = AtomicU64::new(0x9E37_79B9_7F4A_7C15);
@@ -720,6 +758,9 @@ impl Expansion for Custom {
     }
 
     fn request(&self, cx: &Context<'_>, params: &str) -> Option<String> {
+        if !spend(cx.depth) {
+            return None;
+        }
         let (id, arg) = params.split_once('_').unwrap_or((params, ""));
         self.defs.get(&id.to_ascii_lowercase())?.answer(cx, arg)
     }

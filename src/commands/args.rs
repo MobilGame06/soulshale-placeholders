@@ -18,6 +18,20 @@ pub fn cap_lines<T>(items: &[T], max: usize) -> (&[T], usize) {
     (&items[..shown], items.len() - shown)
 }
 
+/// The longest argument an error message repeats, in characters.
+pub const MAX_ECHO_CHARS: usize = 48;
+
+/// What the user typed, shortened for an error message (`...` marks the cut), so a huge
+/// argument cannot flood the chat when it is echoed back.
+pub fn echo(text: &str) -> String {
+    if text.chars().count() <= MAX_ECHO_CHARS {
+        return text.to_owned();
+    }
+    let mut cut: String = text.chars().take(MAX_ECHO_CHARS).collect();
+    cut.push_str("...");
+    cut
+}
+
 /// Keeps the items that start with `typed` (ignoring case), at most [`MAX_SUGGESTIONS`] of
 /// them. Items with whitespace are dropped: they would split the argument they complete.
 pub fn starting_with<I>(typed: &str, items: I) -> Vec<String>
@@ -155,6 +169,15 @@ mod tests {
             ["player"]
         );
         assert!(starting_with("", v(&["a b"])).is_empty());
+    }
+
+    #[test]
+    fn echoes_are_shortened_on_a_character_boundary() {
+        assert_eq!(echo("Steve"), "Steve");
+        let long = "\u{e9}".repeat(1000);
+        let out = echo(&long);
+        assert_eq!(out.chars().count(), MAX_ECHO_CHARS + 3);
+        assert!(out.ends_with("\u{e9}..."));
     }
 
     #[test]

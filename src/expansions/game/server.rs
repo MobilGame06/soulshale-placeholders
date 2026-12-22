@@ -2,7 +2,7 @@
 
 use crate::engine::{Context, Expansion, format};
 
-use super::{AUTHOR, VERSION, after_key, find_world, listing};
+use super::{AUTHOR, MAX_PATTERN_BYTES, VERSION, after_key, find_world, listing};
 
 /// TPS at or above this value is green in `tps_colored`.
 pub const TPS_GOOD: f64 = 18.0;
@@ -60,6 +60,9 @@ impl Expansion for ServerExpansion {
             return find_world(snapshot, None, arg).map(|w| w.players.to_string());
         }
         if let Some(pattern) = after_key(params, "time") {
+            if pattern.len() > MAX_PATTERN_BYTES {
+                return None;
+            }
             return Some(format::date(
                 cx.now_ms(),
                 pattern,

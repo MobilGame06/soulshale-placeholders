@@ -31,6 +31,8 @@
 //!   ours to remove.
 
 mod args;
+#[cfg(test)]
+mod edge_tests;
 mod help;
 mod view;
 
@@ -39,8 +41,8 @@ use soulshale_plugin::services::{self, Contract};
 use soulshale_plugin::{Concurrent, Invocation, Load, Sender};
 
 use self::args::{
-    MAX_LINES, MAX_RESULT_CHARS, Target, cap_lines, line_suggestions, prepare_result, split_parse,
-    split_parserel, starting_with,
+    MAX_LINES, MAX_RESULT_CHARS, Target, cap_lines, echo, line_suggestions, prepare_result,
+    split_parse, split_parserel, starting_with,
 };
 use self::help::{HELP, NODES, ROOT, help_page, help_pages, node, visible_help};
 use self::view::{DumpData, OWN_PLUGIN};
@@ -211,7 +213,7 @@ fn info(ph: &Placeholders, inv: &Invocation<'_>) -> Result<i32> {
             ))?;
             Ok(1)
         }
-        None => cx.fail(Msg::UnknownExpansion, &[typed]),
+        None => cx.fail(Msg::UnknownExpansion, &[&echo(typed)]),
     }
 }
 
@@ -235,7 +237,7 @@ fn resolve_target(
         },
         Target::Name(name) => Player::find(name)
             .map(|p| Some(p.uuid()))
-            .map_err(|_| (Msg::PlayerNotOnline, name.to_owned())),
+            .map_err(|_| (Msg::PlayerNotOnline, echo(name))),
     }
 }
 
@@ -271,7 +273,7 @@ fn parse(ph: &Placeholders, inv: &Invocation<'_>, mode: Mode) -> Result<i32> {
         Mode::Show => {
             let who = match Target::of(target_word) {
                 Target::Null => lang::word(cx.lang, Msg::NullWord, &[]),
-                _ => target_word.to_owned(),
+                _ => echo(target_word),
             };
             cx.say(Msg::ParseHeader, &[&who])?;
             inv.reply(&out)?;
@@ -322,7 +324,7 @@ fn parserel(ph: &Placeholders, inv: &Invocation<'_>) -> Result<i32> {
         .registry
         .resolve_all(Some(players[0]), Some(players[1]), text);
     let (out, truncated, _) = shown_text(ph, &result);
-    cx.say(Msg::ParseRelHeader, &[first, second])?;
+    cx.say(Msg::ParseRelHeader, &[&echo(first), &echo(second)])?;
     inv.reply(&out)?;
     if truncated {
         cx.say(Msg::ParseTruncated, &[&MAX_RESULT_CHARS.to_string()])?;
@@ -354,7 +356,7 @@ fn switch(ph: &Placeholders, inv: &Invocation<'_>, enable: bool) -> Result<i32> 
     let cx = Cx::new(ph, inv);
     let id = inv.string("expansion").unwrap_or_default();
     if !ph.registry.set_enabled(id, enable) {
-        return cx.fail(Msg::UnknownExpansion, &[id]);
+        return cx.fail(Msg::UnknownExpansion, &[&echo(id)]);
     }
     let id = id.to_ascii_lowercase();
     ph.debug(&format!(
@@ -368,7 +370,7 @@ fn unregister(ph: &Placeholders, inv: &Invocation<'_>) -> Result<i32> {
     let cx = Cx::new(ph, inv);
     let id = inv.string("expansion").unwrap_or_default();
     if !ph.registry.unregister(id) {
-        return cx.fail(Msg::UnknownExpansion, &[id]);
+        return cx.fail(Msg::UnknownExpansion, &[&echo(id)]);
     }
     cx.done(Msg::Unregistered, &[&id.to_ascii_lowercase()])
 }

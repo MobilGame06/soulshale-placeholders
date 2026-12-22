@@ -38,6 +38,10 @@ pub(crate) const AUTHOR: &str = "soulshale";
 /// The version shown in `/papi info`.
 pub(crate) const VERSION: &str = "1.0.0";
 
+/// The longest date pattern (bytes) `%time_...%` and `%server_time_...%` format. The date
+/// formatter scans runs of equal characters, so an unbounded pattern would cost quadratic time.
+pub(crate) const MAX_PATTERN_BYTES: usize = 256;
+
 /// `params` is `key_<arg>` (key compared ignoring case): returns `arg`, which is never empty.
 /// `key` alone, `key_` and other keys answer `None`.
 pub(crate) fn after_key<'a>(params: &'a str, key: &str) -> Option<&'a str> {

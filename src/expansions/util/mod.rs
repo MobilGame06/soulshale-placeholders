@@ -99,6 +99,26 @@ pub(crate) fn alias(arg: &str) -> String {
     }
 }
 
+/// `text` with every `from` replaced by `to`, or `None` when the result would exceed
+/// `max_bytes`. The size is computed before anything is allocated, so a small request cannot
+/// ask for gigabytes (`from` is not empty).
+pub(crate) fn replace_bounded(
+    text: &str,
+    from: &str,
+    to: &str,
+    max_bytes: usize,
+) -> Option<String> {
+    if from.is_empty() {
+        return None;
+    }
+    let hits = text.matches(from).count();
+    let size = text
+        .len()
+        .saturating_sub(hits.saturating_mul(from.len()))
+        .saturating_add(hits.saturating_mul(to.len()));
+    (size <= max_bytes).then(|| text.replace(from, to))
+}
+
 /// Strips `name_` from the front of `params` and returns the rest. `name` alone gives `""`.
 pub(crate) fn strip_op<'a>(params: &'a str, name: &str) -> Option<&'a str> {
     let rest = params.strip_prefix(name)?;

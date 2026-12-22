@@ -19,6 +19,9 @@ use crate::engine::Expansion;
 use crate::settings::Settings;
 use crate::snapshot::Snapshot;
 
+#[cfg(test)]
+mod edge;
+
 pub mod animation;
 pub mod custom;
 pub mod parseother;

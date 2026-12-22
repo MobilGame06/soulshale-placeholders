@@ -175,6 +175,9 @@ pub fn all(_settings: &Settings, _snapshot: &Snapshot) -> Vec<Arc<dyn Expansion>
 }
 
 #[cfg(test)]
+mod edge;
+
+#[cfg(test)]
 mod fakes;
 
 #[cfg(test)]

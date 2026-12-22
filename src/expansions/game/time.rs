@@ -5,7 +5,7 @@
 
 use crate::engine::{Context, Expansion, format};
 
-use super::{AUTHOR, VERSION, after_key, listing};
+use super::{AUTHOR, MAX_PATTERN_BYTES, VERSION, after_key, listing};
 
 const KEYS: &[&str] = &[
     "now",
@@ -47,7 +47,7 @@ impl Expansion for TimeExpansion {
     }
 
     fn request(&self, cx: &Context<'_>, params: &str) -> Option<String> {
-        if params.is_empty() {
+        if params.is_empty() || params.len() > MAX_PATTERN_BYTES + 4 {
             return None;
         }
         let settings = cx.settings();
@@ -76,9 +76,10 @@ impl Expansion for TimeExpansion {
             return fixed;
         }
         if let Some(pattern) = after_key(params, "utc") {
-            return has_token(pattern).then(|| format::date(now, pattern, 0));
+            return (pattern.len() <= MAX_PATTERN_BYTES && has_token(pattern))
+                .then(|| format::date(now, pattern, 0));
         }
-        has_token(params).then(|| at(params))
+        (params.len() <= MAX_PATTERN_BYTES && has_token(params)).then(|| at(params))
     }
 }
 

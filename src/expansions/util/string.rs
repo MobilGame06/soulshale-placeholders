@@ -4,7 +4,7 @@
 //! `_`; the arguments before it must not. In those other text arguments (needle, separator,
 //! replacement, pad character) `<underscore>` means `_` and `<space>` means a space.
 
-use super::{MAX_OUTPUT_CHARS, alias, args, parse_num, strip_op};
+use super::{MAX_OUTPUT_CHARS, alias, args, parse_num, replace_bounded, strip_op};
 use crate::engine::Context;
 
 expansion!(
@@ -72,11 +72,7 @@ pub fn answer(params: &str, yes_no: impl Fn(bool) -> String) -> Option<String> {
     }
     if let Some(t) = strip_op(params, "replace") {
         let (a, text) = args(t, 2)?;
-        let from = alias(a[0]);
-        if from.is_empty() {
-            return None;
-        }
-        return bounded(text.replace(&from, &alias(a[1])));
+        return replace_bounded(text, &alias(a[0]), &alias(a[1]), MAX_OUTPUT_CHARS * 16);
     }
     if let Some(t) = strip_op(params, "contains") {
         let (a, text) = args(t, 1)?;
@@ -143,10 +139,6 @@ fn index(text: &str, found: Option<usize>) -> String {
         Some(byte) => text[..byte].chars().count().to_string(),
         None => "-1".to_owned(),
     }
-}
-
-fn bounded(s: String) -> Option<String> {
-    (s.len() <= MAX_OUTPUT_CHARS * 16).then_some(s)
 }
 
 /// `pad_left_<length>_<char>_<text>`: fills up to `length` characters. A text that is longer

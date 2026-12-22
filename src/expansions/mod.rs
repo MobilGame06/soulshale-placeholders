@@ -13,6 +13,9 @@ use crate::engine::{Expansion, Registry};
 use crate::settings::Settings;
 use crate::snapshot::Snapshot;
 
+#[cfg(test)]
+mod edge_tests;
+
 pub mod data;
 pub mod game;
 pub mod services;
