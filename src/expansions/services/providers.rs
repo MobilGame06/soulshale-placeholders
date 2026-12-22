@@ -7,8 +7,7 @@
 //!   empty;
 //! * `%service_<contract>_providers%`: the plugin ids of all providers, joined with `, `;
 //! * `%service_<contract>_providers_count%`, `%service_<contract>_available%`;
-//! * `%service_placeholder_providers%`: the namespaces other plugins registered (`perms`,
-//!   `luckperms`, ...), joined with `, `, each listed once;
+//! * `%service_placeholder_providers%`: the namespaces other plugins registered (`perms`, ...), joined with `, `, each listed once;
 //! * `%service_economy_name%`: the name the economy gives itself.
 //!
 //! The listing call can fail; then the placeholder answers nothing.
@@ -157,14 +156,14 @@ mod tests {
             Contract::Placeholders,
             &[
                 ("soulshale-perms", "perms"),
-                ("soulshale-perms", "luckperms"),
+                ("soulshale-perms", "groups"),
                 ("other", "perms"),
                 ("odd", ""),
             ],
         );
         assert_eq!(
             p(&f, "placeholder_providers").as_deref(),
-            Some("perms, luckperms")
+            Some("perms, groups")
         );
         assert_eq!(p(&f, "placeholder_providers_count").as_deref(), Some("4"));
         assert_eq!(

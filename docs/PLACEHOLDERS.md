@@ -1,7 +1,7 @@
 # Placeholder index
 
 Every placeholder namespace that works with Soulshale Placeholders: the 17 built-in ones, and the ones other
-plugins provide through the Soulshale host (`perms` and `luckperms` of `soulshale-perms`). This page is the
+plugins provide through the Soulshale host (the `perms` namespace of `soulshale-perms`). This page is the
 entry point; the full tables (syntax, parameters, return value, missing behaviour, example) are in
 `docs/ref/`. Related pages: [README](../README.md), [commands](ref/commands.md),
 [comparison with PlaceholderAPI](PLACEHOLDERAPI-COMPARISON.md).
@@ -56,66 +56,58 @@ Which namespaces need what:
 ## Namespaces other plugins provide
 
 These are not part of this plugin. `soulshale-perms` registers them with the Soulshale host, so the host
-answers `%perms_...%` and `%luckperms_...%` for any plugin that asks, with or without Soulshale Placeholders
+answers `%perms_...%` for any plugin that asks, with or without Soulshale Placeholders
 installed. With Soulshale Placeholders installed they also work inside nested placeholders
 (`%math_{perms_meta_level}*2%`) and show up in `/papi list`. `soulshale-perms` never depends on this plugin.
 
-Rules for both namespaces (from `soulshale-perms`): they need an online player (server-wide calls and offline
+Rules for the namespace (from `soulshale-perms`): they need an online player (server-wide calls and offline
 players are unresolved); names are case-insensitive; a parameter string over 256 bytes is unresolved; an unknown
 name or an empty argument is unresolved. Prefixes and suffixes are returned as raw `&` text (cleaned like in
 chat); the consumer translates the codes. Booleans are the words `true` and `false` (not the configured
 `format.true_text`).
 
-### `perms` (7 placeholders)
+### `perms` (28 forms and 3 aliases)
 
-| Placeholder | Returns |
-|---|---|
-| `%perms_prefix%` | The player's prefix; empty if none |
-| `%perms_suffix%` | The player's suffix; empty if none |
-| `%perms_group%` | The primary group |
-| `%perms_primary_group%` | The primary group (same as `group`) |
-| `%perms_groups%` | All groups of the player joined with `, ` |
-| `%perms_meta_<key>%` | The meta value of the key (everything after the first `meta_`, so `meta_my_key` is the key `my_key`); empty if unset; an empty key is unresolved |
-| `%perms_has_<node>%` | `true` only when the permission check grants the node; a wildcard such as `a.*` is a literal node |
-
-### `luckperms` (28 placeholders)
-
-Follows the names of the LuckPerms PlaceholderAPI expansion. It is registered only when
-`integration.luckperms_placeholders` is true in `soulshale-perms` (default true). A missing value (no prefix,
+Follows the names of the LuckPerms PlaceholderAPI expansion, registered by `soulshale-perms` (see its
+`docs/PLACEHOLDERS.md` for the full table). A missing value (no prefix,
 unset meta, a group or track that does not exist) is an empty text, not an unresolved placeholder. Lists are
 joined with `, `. Expiry times use the permissions plugin's duration format (two units at most, such as
 `1d2h`); group and track names are lower case. The only context keys are `server`, `world` and `gamemode`.
 
+The three aliases return the same values: `%perms_group%` and `%perms_primary_group%` (as `%perms_primary_group_name%`) and `%perms_has_<node>%` (as `%perms_check_permission_<node>%`).
+
+
+
 | Placeholder | Returns |
 |---|---|
-| `%luckperms_prefix%` | The player's prefix |
-| `%luckperms_suffix%` | The player's suffix |
-| `%luckperms_primary_group_name%` | The primary group |
-| `%luckperms_groups%` | All groups, `, ` joined |
-| `%luckperms_inherited_groups%` | The groups that are not direct memberships, `, ` joined |
-| `%luckperms_highest_group_by_weight%` | The group with the highest weight (ties: first name) |
-| `%luckperms_lowest_group_by_weight%` | The group with the lowest weight |
-| `%luckperms_prefix_element_<element>%` | One element of the prefix stacking: `highest`, `lowest`, `highest_own`, `lowest_own`, `highest_inherited`, `lowest_inherited`, `highest_on_track_<track>`, `lowest_on_track_<track>`, `highest_not_on_track_<track>`, `lowest_not_on_track_<track>`; an unknown element is unresolved, one with no candidate is empty |
-| `%luckperms_suffix_element_<element>%` | The same for suffixes |
-| `%luckperms_meta_<key>%` | Meta value; empty if unset |
-| `%luckperms_context_<key>%` | A context value: `server`, `world` or `gamemode`; other keys give an empty text |
-| `%luckperms_has_permission_<node>%` | `true` if the player itself has the exact node set to true (wildcards are not expanded) |
-| `%luckperms_inherits_permission_<node>%` | `true` if the exact node is granted by the player or an inherited group |
-| `%luckperms_check_permission_<node>%` | `true` when the permission check grants the node |
-| `%luckperms_in_group_<group>%` | `true` if the player is a direct member of the group (the default group counts) |
-| `%luckperms_inherits_group_<group>%` | `true` if the group is among the player's groups (direct or inherited) |
-| `%luckperms_has_groups_on_track_<track>%` | `true` if the player has any group of the track |
-| `%luckperms_on_track_<track>%` | `true` if the primary group is on the track |
-| `%luckperms_current_group_on_track_<track>%` | The player's highest group on the track |
-| `%luckperms_next_group_on_track_<track>%` | The next group up the track; empty at the end or if none |
-| `%luckperms_previous_group_on_track_<track>%` | The next group down the track; empty at the start or if none |
-| `%luckperms_first_group_on_tracks_<tracks>%` | A comma separated list of tracks: the lowest group of the first track that has one |
-| `%luckperms_last_group_on_tracks_<tracks>%` | The highest group of the last track that has one |
-| `%luckperms_inherited_expiry_time_<node>%` | Time left of a temporary granted node (own or inherited); empty if permanent or not granted |
-| `%luckperms_expiry_time_<node>%` | Time left of a temporary node set on the player itself |
-| `%luckperms_group_expiry_time_<group>%` | Time left of the player's temporary membership of the group; empty if permanent |
-| `%luckperms_group_prefix_<group>%` | A group's prefix, resolved through its parents |
-| `%luckperms_group_suffix_<group>%` | A group's suffix |
+| `%perms_prefix%` | The player's prefix |
+| `%perms_suffix%` | The player's suffix |
+| `%perms_primary_group_name%` | The primary group |
+| `%perms_groups%` | All groups, `, ` joined |
+| `%perms_inherited_groups%` | The groups that are not direct memberships, `, ` joined |
+| `%perms_highest_group_by_weight%` | The group with the highest weight (ties: first name) |
+| `%perms_lowest_group_by_weight%` | The group with the lowest weight |
+| `%perms_prefix_element_<element>%` | One element of the prefix stacking: `highest`, `lowest`, `highest_own`, `lowest_own`, `highest_inherited`, `lowest_inherited`, `highest_on_track_<track>`, `lowest_on_track_<track>`, `highest_not_on_track_<track>`, `lowest_not_on_track_<track>`; an unknown element is unresolved, one with no candidate is empty |
+| `%perms_suffix_element_<element>%` | The same for suffixes |
+| `%perms_meta_<key>%` | Meta value; empty if unset |
+| `%perms_context_<key>%` | A context value: `server`, `world` or `gamemode`; other keys give an empty text |
+| `%perms_has_permission_<node>%` | `true` if the player itself has the exact node set to true (wildcards are not expanded) |
+| `%perms_inherits_permission_<node>%` | `true` if the exact node is granted by the player or an inherited group |
+| `%perms_check_permission_<node>%` | `true` when the permission check grants the node |
+| `%perms_in_group_<group>%` | `true` if the player is a direct member of the group (the default group counts) |
+| `%perms_inherits_group_<group>%` | `true` if the group is among the player's groups (direct or inherited) |
+| `%perms_has_groups_on_track_<track>%` | `true` if the player has any group of the track |
+| `%perms_on_track_<track>%` | `true` if the primary group is on the track |
+| `%perms_current_group_on_track_<track>%` | The player's highest group on the track |
+| `%perms_next_group_on_track_<track>%` | The next group up the track; empty at the end or if none |
+| `%perms_previous_group_on_track_<track>%` | The next group down the track; empty at the start or if none |
+| `%perms_first_group_on_tracks_<tracks>%` | A comma separated list of tracks: the lowest group of the first track that has one |
+| `%perms_last_group_on_tracks_<tracks>%` | The highest group of the last track that has one |
+| `%perms_inherited_expiry_time_<node>%` | Time left of a temporary granted node (own or inherited); empty if permanent or not granted |
+| `%perms_expiry_time_<node>%` | Time left of a temporary node set on the player itself |
+| `%perms_group_expiry_time_<group>%` | Time left of the player's temporary membership of the group; empty if permanent |
+| `%perms_group_prefix_<group>%` | A group's prefix, resolved through its parents |
+| `%perms_group_suffix_<group>%` | A group's suffix |
 
 Not offered: `group_meta_<group>_<key>` (a group name may contain `_`, which makes the split ambiguous).
 For the exact value rules read the README of `soulshale-perms`.

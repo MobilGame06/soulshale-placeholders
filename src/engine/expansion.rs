@@ -6,7 +6,7 @@
 //!
 //! * a [`Bridge`] registers and removes each namespace with the server;
 //! * a [`Fallback`] asks the server about namespaces this registry does not hold, so other
-//!   plugins' namespaces (`perms`, `luckperms`, ...) also work inside our nested resolution.
+//!   plugins' namespaces (`perms`, ...) also work inside our nested resolution.
 //!
 //! The depth of nested resolution is carried by [`Context::depth`] and, across calls that go
 //! through the host and come back, by a thread-local counter, so a cycle ends at

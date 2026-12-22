@@ -216,7 +216,7 @@ mod tests {
             &[
                 pair("soulshale-placeholders", "player"),
                 pair("soulshale-perms", "perms"),
-                pair("soulshale-perms", "luckperms"),
+                pair("soulshale-perms", "groups"),
                 pair("soulshale-perms", "perms"),
                 pair("other", ""),
             ],
@@ -226,7 +226,7 @@ mod tests {
         assert_eq!(
             rows[2],
             ListRow::Other {
-                name: "luckperms".into(),
+                name: "groups".into(),
                 plugin: "soulshale-perms".into()
             }
         );

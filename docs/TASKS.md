@@ -15,7 +15,7 @@ placeholders), `03` (SDK survey). Everything the user reads is English.
   contract and get `NotFound`/unresolved text). This plugin works without a permissions or
   economy plugin; the `groups` and `economy` expansions answer only when a provider exists
   (host contracts `Groups`, `Economy`). `soulshale-perms` does not depend on this plugin: it registers
-  its own namespaces (`perms`, and `luckperms` for drop-in compatibility) with the host.
+  its own namespace (`perms`) with the host.
 
 ## Architecture (crate `soulshale_placeholders`, `#![forbid(unsafe_code)]`)
 
@@ -71,7 +71,7 @@ impl Context { pub fn resolve(&self, text: &str) -> String  /* nested, depth-lim
 | P0 | `groups` (prefix/suffix/meta/groups via Groups contract), `economy` (balance via Economy contract) | services |
 | P1 | Relational placeholders `%rel_<ns>_<params>%` through our API and `/papi parserel` | data |
 | P1 | Debug mode, per-expansion enable switch, expansion config sections | core |
-| P1 | `luckperms` namespace inside soulshale-perms (22 LuckPerms placeholders) | perms agent |
+| P1 | `perms` namespace inside soulshale-perms (LuckPerms-style names, 28 forms and 3 aliases) | perms agent |
 | P2 | eCloud (not applicable), `dump`, `provide_service` API table | later |
 
 ## Documentation and quality

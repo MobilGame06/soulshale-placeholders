@@ -79,11 +79,10 @@ A subcommand name that does not exist is answered by the host's own "unknown com
 * Example output:
 
 ```
---- 17 expansion(s) here, 2 from other plugins ---
+--- 17 expansion(s) here, 1 from other plugins ---
 changeoutput v0.1.0 (builtin, enabled)
 custom v0.1.0 (builtin, enabled)
 ...
-luckperms (plugin soulshale-perms)
 perms (plugin soulshale-perms)
 ```
 
@@ -191,8 +190,7 @@ Result for Steve and Alex:
 --- Soulshale Placeholders dump (nothing is uploaded) ---
 Version: 0.1.0
 Expansions: 17 (17)
-Other providers: 2
-luckperms (plugin soulshale-perms)
+Other providers: 1
 perms (plugin soulshale-perms)
 Debug: off
 Language: en

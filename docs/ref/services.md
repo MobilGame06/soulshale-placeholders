@@ -90,7 +90,7 @@ listing call fails.
 
 | Placeholder | Returns | Example |
 |---|---|---|
-| `%service_placeholder_providers%` | The namespaces other plugins registered, each once, joined with `, ` | `perms, luckperms` |
+| `%service_placeholder_providers%` | The namespaces other plugins registered, each once, joined with `, ` | `perms` |
 | `%service_placeholder_provider%` | Plugin id that answers first for the placeholder contract, or empty | `soulshale-perms` |
 | `%service_placeholder_providers_count%` | Number of placeholder providers (registrations, not unique namespaces) | `4` |
 | `%service_placeholder_available%` | The yes/no word: at least one provider | `yes` |

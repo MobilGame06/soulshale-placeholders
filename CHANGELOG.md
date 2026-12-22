@@ -13,7 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (`general.max_depth`) and an output limit (`general.max_output_chars`).
 - A registry of expansions with metadata, enable, disable and unregister.
 - Bridge to the Soulshale host: every enabled namespace is registered with the host's placeholder
-  service, and namespaces of other plugins (`perms`, `luckperms`, ...) are asked from the host, so
+  service, and namespaces of other plugins (`perms`, ...) are asked from the host, so
   they also work inside nested placeholders.
 - 17 built-in expansions: `player`, `server`, `world`, `time`, `math`, `formatter`, `string`,
   `progress`, `changeoutput`, `random`, `custom`, `parseother`, `playerlist`, `rel`, `groups`,
@@ -30,7 +30,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   owner.
 - Text API for the plugin's own code: `parse`, `parse_bracket`, `parse_all`, `parse_relational`
   and `contains`.
-- Complete documentation: `docs/PLACEHOLDERS.md` (index of all 17 namespaces plus `perms` and `luckperms` of
+- Complete documentation: `docs/PLACEHOLDERS.md` (index of all 17 namespaces plus `perms` of
   `soulshale-perms`), `docs/PLACEHOLDERAPI-COMPARISON.md` (feature-by-feature comparison with PlaceholderAPI),
   rewritten reference pages in `docs/ref/` (every placeholder with syntax, parameters, return value, missing
   behaviour and example; every `/papi` subcommand with node, console behaviour, example output and messages) and

@@ -14,7 +14,7 @@ needs plugin API `1.0`.
 
 | Page | What is in it |
 |---|---|
-| [docs/PLACEHOLDERS.md](docs/PLACEHOLDERS.md) | Index of every namespace: the 17 built-in ones with counts and links, the `perms` and `luckperms` namespaces of `soulshale-perms`, and how to add your own |
+| [docs/PLACEHOLDERS.md](docs/PLACEHOLDERS.md) | Index of every namespace: the 17 built-in ones with counts and links, the `perms` namespace of `soulshale-perms`, and how to add your own |
 | [docs/ref/game.md](docs/ref/game.md) | `player`, `server`, `world`, `time`: every placeholder with syntax, return value, missing behaviour and example |
 | [docs/ref/util.md](docs/ref/util.md) | `math`, `formatter`, `string`, `progress`, `changeoutput`, `random` |
 | [docs/ref/data.md](docs/ref/data.md) | `custom` (all keys, one tested example per kind), `parseother`, `playerlist`, `rel` |
@@ -200,7 +200,7 @@ Output and safety:
 
 ## Expansions
 
-17 built-in expansions with 229 listed placeholders (plus your own `custom` entries). The index of all namespaces, including `perms` and `luckperms` of `soulshale-perms`, is [docs/PLACEHOLDERS.md](docs/PLACEHOLDERS.md); the full placeholder tables are in the reference pages.
+17 built-in expansions with 229 listed placeholders (plus your own `custom` entries). The index of all namespaces, including `perms` of `soulshale-perms`, is [docs/PLACEHOLDERS.md](docs/PLACEHOLDERS.md); the full placeholder tables are in the reference pages.
 
 | Group | Expansion | Placeholders | What it answers | Reference |
 |---|---|---|---|---|
@@ -394,9 +394,8 @@ Providers may come and go at runtime; the next request picks up the change.
 No Vault or other Paper-plugin expansions are shipped. With the Open Bukkit Layer, PlaceholderAPI
 expansions of Paper plugins reach native plugins through the host anyway.
 
-**`soulshale-perms` never depends on this plugin.** It registers its own namespaces `perms` and
-`luckperms` with the host, and the host resolves `%perms_...%` and `%luckperms_...%` for whoever
-asks, even when this plugin is missing. With this plugin installed, those namespaces also work
+**`soulshale-perms` never depends on this plugin.** It registers its own namespace `perms` with the host, and the host resolves `%perms_...%` for whoever
+asks, even when this plugin is missing. With this plugin installed, that namespace also works
 inside nested placeholders, because unknown namespaces are asked from the host:
 `%math_{perms_meta_level}*2%`.
 
@@ -448,8 +447,7 @@ value), and this plugin answers for its namespaces.
 
 How our nesting layer behaves: when the host calls one of our namespaces, the `{...}`
 placeholders in the parameters are resolved first, for the same player, with the same depth limit
-(`general.max_depth`). Namespaces this plugin does not hold are asked from the host, so `perms`,
-`luckperms` and namespaces of other plugins work inside nested placeholders. A placeholder nobody
+(`general.max_depth`). Namespaces this plugin does not hold are asked from the host, so `perms` and namespaces of other plugins work inside nested placeholders. A placeholder nobody
 resolves stays as written. Providers can be called from any thread.
 
 A plugin that wants to offer its own namespace registers it with the host; it then works for
