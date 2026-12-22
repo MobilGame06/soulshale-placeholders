@@ -67,7 +67,7 @@ A subcommand name that does not exist is answered by the host's own "unknown com
 ### `/papi version`
 
 * Node: `soulshale-placeholders.version`. Console: works.
-* Output: `Soulshale Placeholders 0.1.0 with 17 active expansion(s). Type /papi help for the commands.` The count
+* Output: `Soulshale Placeholders 1.0.0 with 17 active expansion(s). Type /papi help for the commands.` The count
   is the number of enabled expansions.
 
 ### `/papi list`
@@ -80,8 +80,8 @@ A subcommand name that does not exist is answered by the host's own "unknown com
 
 ```
 --- 17 expansion(s) here, 1 from other plugins ---
-changeoutput v0.1.0 (builtin, enabled)
-custom v0.1.0 (builtin, enabled)
+changeoutput v1.0.0 (builtin, enabled)
+custom v1.0.0 (builtin, enabled)
 ...
 perms (plugin soulshale-perms)
 ```
@@ -188,7 +188,7 @@ Result for Steve and Alex:
 
 ```
 --- Soulshale Placeholders dump (nothing is uploaded) ---
-Version: 0.1.0
+Version: 1.0.0
 Expansions: 17 (17)
 Other providers: 1
 perms (plugin soulshale-perms)
