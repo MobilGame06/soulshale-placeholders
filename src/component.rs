@@ -192,7 +192,7 @@ impl Writer {
     }
 
     fn walk(&mut self, value: &Value, parent: &Style, depth: usize) {
-        if depth > MAX_DEPTH {
+        if depth > MAX_DEPTH || self.chars >= MAX_CHARS {
             return;
         }
         match value {

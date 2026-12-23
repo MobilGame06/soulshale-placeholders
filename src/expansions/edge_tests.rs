@@ -528,3 +528,84 @@ fn game_docs_examples() {
     }
     assert!(bad.is_empty(), "\n{}", bad.join("\n"));
 }
+
+/// The documentation and the registered placeholders must agree: the counts of README and
+/// `docs/PLACEHOLDERS.md` and one
+/// table row per registered placeholder.
+mod docs_match_registry {
+    use std::collections::BTreeMap;
+
+    use crate::settings::Settings;
+    use crate::snapshot::Snapshot;
+
+    const README: &str = include_str!("../../README.md");
+    const INDEX: &str = include_str!("../../docs/PLACEHOLDERS.md");
+    const REFS: [&str; 4] = [
+        include_str!("../../docs/ref/game.md"),
+        include_str!("../../docs/ref/util.md"),
+        include_str!("../../docs/ref/data.md"),
+        include_str!("../../docs/ref/services.md"),
+    ];
+
+    /// Namespace to its listed placeholders, for the built-ins.
+    fn registered() -> BTreeMap<String, Vec<String>> {
+        super::super::all(&Settings::default(), &Snapshot::new())
+            .iter()
+            .map(|e| (e.identifier().to_owned(), e.placeholders()))
+            .collect()
+    }
+
+    /// `| \`ns\` | ... | N | ...` rows: namespace to N (the first all-digit cell).
+    fn table_counts(doc: &str) -> BTreeMap<String, usize> {
+        let mut out = BTreeMap::new();
+        for line in doc.lines().filter(|l| l.starts_with('|')) {
+            let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+            let Some(ns) = cells
+                .iter()
+                .find_map(|c| c.strip_prefix('`')?.strip_suffix('`'))
+            else {
+                continue;
+            };
+            if ns.contains(['%', ' ']) {
+                continue;
+            }
+            if let Some(n) = cells.iter().find_map(|c| c.parse::<usize>().ok()) {
+                out.insert(ns.to_owned(), n);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn the_counts_in_the_readme_and_the_index_match() {
+        let reg = registered();
+        assert_eq!(reg.len(), 17, "number of built-in namespaces");
+        let total: usize = reg.values().map(Vec::len).sum();
+        for (name, doc) in [("README", README), ("PLACEHOLDERS", INDEX)] {
+            let counts = table_counts(doc);
+            for (ns, list) in &reg {
+                if ns == "custom" {
+                    continue;
+                }
+                assert_eq!(counts.get(ns), Some(&list.len()), "{name}: `{ns}`");
+            }
+            assert!(
+                doc.contains(&format!("{total} listed placeholders")),
+                "{name}: total {total}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_registered_placeholder_has_a_row_in_the_reference() {
+        let reg = registered();
+        // Table cells escape `|` as `\|`; a row may add `_colored` to the name.
+        let docs = REFS.join("\n").replace("\\|", "|");
+        let missing: Vec<&String> = reg
+            .values()
+            .flatten()
+            .filter(|p| !docs.contains(p.trim_end_matches('%')))
+            .collect();
+        assert!(missing.is_empty(), "not in docs/ref: {missing:?}");
+    }
+}

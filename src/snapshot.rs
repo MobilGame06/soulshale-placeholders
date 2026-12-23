@@ -163,6 +163,19 @@ const HANDSHAKE_KEEP_MS: i64 = 600_000;
 /// The most logins kept that have not joined (a flood of refused logins cannot grow it).
 const HANDSHAKE_PENDING_MAX: usize = 1024;
 
+/// The longest host kept (characters); the protocol allows 255.
+const HANDSHAKE_HOST_MAX_CHARS: usize = 255;
+
+/// The host as a client sent it, made safe to print: the client chooses these bytes, so control
+/// characters, `\u{a7}` and `&` (which a text with colour codes would act on) are dropped and the
+/// length is bounded.
+fn clean_host(host: &str) -> String {
+    host.chars()
+        .filter(|c| !c.is_control() && *c != '\u{a7}' && *c != '&')
+        .take(HANDSHAKE_HOST_MAX_CHARS)
+        .collect()
+}
+
 /// The weather of the server.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Weather {
@@ -395,7 +408,7 @@ impl Snapshot {
     pub fn note_handshake_host(&self, uuid: Uuid, host: &str, now_ms: i64) {
         let mut data = self.write();
         let id = uuid.to_u128();
-        let host = Some(host.to_owned()).filter(|h| !h.is_empty());
+        let host = Some(clean_host(host)).filter(|h| !h.is_empty());
         if let Some(player) = data.players.get_mut(&id) {
             player.handshake_host = host;
             return;
@@ -403,10 +416,21 @@ impl Snapshot {
         data.handshakes
             .retain(|_, (_, at)| now_ms.saturating_sub(*at) < HANDSHAKE_KEEP_MS);
         match host {
-            Some(host) if data.handshakes.len() < HANDSHAKE_PENDING_MAX => {
+            Some(host) => {
+                // At the limit the oldest login makes room: a flood of logins that never join
+                // must not keep a real player's host out.
+                if data.handshakes.len() >= HANDSHAKE_PENDING_MAX
+                    && !data.handshakes.contains_key(&id)
+                    && let Some(oldest) = data
+                        .handshakes
+                        .iter()
+                        .min_by_key(|(_, (_, at))| *at)
+                        .map(|(k, _)| *k)
+                {
+                    data.handshakes.remove(&oldest);
+                }
                 data.handshakes.insert(id, (host, now_ms));
             }
-            Some(_) => {}
             None => {
                 data.handshakes.remove(&id);
             }
@@ -717,6 +741,61 @@ mod tests {
         s.note_handshake_host(uuid(2), "", 700_000);
         s.upsert_player(player(2, "b", 700_001));
         assert_eq!(s.player(uuid(2)).and_then(|p| p.handshake_host), None);
+    }
+
+    #[test]
+    fn a_full_pending_list_drops_the_oldest_and_keeps_new_logins() {
+        let s = Snapshot::new();
+        for n in 0..1024u128 {
+            s.note_handshake_host(uuid(1000 + n), "flood", 10 + n as i64);
+        }
+        assert_eq!(s.pending_handshakes(), 1024);
+        // A real login still gets in; the oldest entry goes.
+        s.note_handshake_host(uuid(1), "real.example.org", 2000);
+        assert_eq!(s.pending_handshakes(), 1024);
+        s.upsert_player(player(1, "a", 2001));
+        assert_eq!(
+            s.player(uuid(1)).and_then(|p| p.handshake_host).as_deref(),
+            Some("real.example.org")
+        );
+        s.upsert_player(player(1000, "b", 2002));
+        assert_eq!(s.player(uuid(1000)).and_then(|p| p.handshake_host), None);
+        // The same player logging in again at the limit replaces its entry and evicts nobody.
+        let before = s.pending_handshakes();
+        s.note_handshake_host(uuid(1001), "again", 2003);
+        assert_eq!(s.pending_handshakes(), before);
+    }
+
+    #[test]
+    fn a_handshake_host_is_cleaned() {
+        let s = Snapshot::new();
+        s.upsert_player(player(1, "a", 0));
+        let cases = [
+            ("mc.example.org\0FML\0", "mc.example.orgFML"),
+            ("a\nb\tc\u{1b}[31m", "abc[31m"),
+            ("&4Red&lBold \u{a7}a", "4RedlBold a"),
+            ("[::1]:25565", "[::1]:25565"),
+            (
+                "mc.example.org.?_o=example.org%3A25565:25565",
+                "mc.example.org.?_o=example.org%3A25565:25565",
+            ),
+            ("\u{e9}x.example", "\u{e9}x.example"),
+        ];
+        for (raw, want) in cases {
+            s.note_handshake_host(uuid(1), raw, 0);
+            assert_eq!(
+                s.player(uuid(1)).and_then(|p| p.handshake_host).as_deref(),
+                Some(want),
+                "{raw:?}"
+            );
+        }
+        // Only noise: no host.
+        s.note_handshake_host(uuid(1), "\n&\u{a7}", 0);
+        assert_eq!(s.player(uuid(1)).and_then(|p| p.handshake_host), None);
+        // A huge host is bounded.
+        s.note_handshake_host(uuid(1), &"h".repeat(100_000), 0);
+        let host = s.player(uuid(1)).and_then(|p| p.handshake_host).unwrap();
+        assert_eq!(host.chars().count(), 255);
     }
 
     #[test]

@@ -14,6 +14,12 @@ Needs Soulshale beta.37 or newer; built against beta.37 (SDK tag `v0.1.0-beta.37
 - `%player_listname%` (alias `%player_list_name%`) and `%player_listname_plain%`: the tab list name from `Player::list_name`.
 - `%player_handshake_host%`: the host the client typed, from the login event (`LoginEvent::handshake_host`), kept until the player leaves.
 
+### Fixed
+
+- `%player_handshake_host%`: the host is client-controlled, so control characters, `&` and `§` are dropped and it is cut at 255 characters; a flood of logins that never join no longer keeps a real login out of the pending list (the oldest entry is dropped instead of the new one).
+- The `%math_<precision>:<mode>_<expression>%` entry in `/papi info math` now matches the documentation.
+- `docs/PLACEHOLDERAPI-COMPARISON.md` no longer says the MOTD, name and version never resolve.
+
 ### Changed
 
 - The version shown by the built-in `player`, `server`, `world` and `time` expansions follows the crate version.
