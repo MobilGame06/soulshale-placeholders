@@ -14,6 +14,7 @@ pub const NEW_PLAYER_WINDOW_MS: i64 = 60_000;
 const KEYS: &[&str] = &[
     "name",
     "displayname",
+    "displayname_plain",
     "uuid",
     "online",
     "ping",
@@ -179,7 +180,8 @@ impl Expansion for PlayerExpansion {
         }
         let out = match key.as_str() {
             "name" => p.name.clone(),
-            "displayname" | "display_name" => p.display_name.clone(),
+            "displayname" | "display_name" => p.display_name_formatted.clone(),
+            "displayname_plain" | "display_name_plain" => p.display_name.clone(),
             "uuid" => hyphenated(p.id()),
             "ping" => p.ping.to_string(),
             "colored_ping" => {
@@ -379,6 +381,7 @@ mod tests {
         assert_eq!(v("player_name").as_deref(), Some("Steve"));
         assert_eq!(v("player_NAME").as_deref(), Some("Steve"));
         assert_eq!(v("player_displayname").as_deref(), Some("Steve"));
+        assert_eq!(v("player_displayname_plain").as_deref(), Some("Steve"));
         assert_eq!(
             v("player_uuid").as_deref(),
             Some("00000000-0000-0000-0000-000000000001")
@@ -620,6 +623,33 @@ mod tests {
             assert_eq!(val(&registry(), ph, Some(1)), None, "{ph}");
         }
         assert_eq!(v("player_NaMe").as_deref(), Some("Steve"));
+    }
+
+    #[test]
+    fn display_name_formatted_and_plain() {
+        let r = registry();
+        r.snapshot()
+            .update_player(super::super::testing::uuid(1), |p| {
+                p.display_name = "[Admin] Steve".into();
+                p.display_name_formatted = "&c[Admin] &fSteve".into();
+            });
+        for (ph, want) in [
+            ("player_displayname", "&c[Admin] &fSteve"),
+            ("player_display_name", "&c[Admin] &fSteve"),
+            ("player_DisplayName", "&c[Admin] &fSteve"),
+            ("player_displayname_plain", "[Admin] Steve"),
+            ("player_display_name_plain", "[Admin] Steve"),
+        ] {
+            assert_eq!(val(&r, ph, Some(1)).as_deref(), Some(want), "{ph}");
+        }
+        assert_eq!(val(&r, "player_displayname", None), None);
+        assert_eq!(val(&r, "player_displayname_plain", Some(99)), None);
+        assert_eq!(val(&r, "player_displayname_", Some(1)), None);
+        // Another player is not touched.
+        assert_eq!(
+            val(&r, "player_displayname", Some(2)).as_deref(),
+            Some("Alex")
+        );
     }
 
     #[test]

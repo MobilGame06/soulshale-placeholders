@@ -4,6 +4,22 @@ All notable changes to this project are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.1] - unreleased
+
+Needs Soulshale beta.37 or newer; built against beta.37 (SDK tag `v0.1.0-beta.37+mc26.4.1`).
+
+### Added
+
+- `%server_motd%` (with `&` codes) and `%server_motd_plain%`: the server list text from `server::motd()`. They resolved never before.
+- `%server_game_version%`, `%server_name%` (alias `%server_software%`) and `%server_software_version%` from `server::version()`.
+- `%player_displayname_plain%` (alias `%player_display_name_plain%`).
+
+### Changed
+
+- `%server_version%` / `%server_version_name%` now use the game version the server reports; the `[server] version_name` override still wins, and the table of verified protocol numbers is the fallback. `%server_protocol%` comes from the same call.
+- `%player_displayname%` is now the real chat display name with `&` codes (it was the player name). Without a plugin that sets display names it still equals the name.
+- `%server_mspt%` is documented as the average over the last 100 ticks, which is what the host reports.
+
 ## [1.0.0] - 2026-12-22
 
 ### Fixed

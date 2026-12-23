@@ -1,8 +1,8 @@
 //! Game version names by protocol number.
 //!
-//! The SDK has no getter for the server's game version name, only for its protocol number
-//! (`network::protocol_version`). The name therefore comes from this table of protocol numbers
-//! that were verified against a live server, and `[server] version_name` overrides it.
+//! The server reports its game version name (`server::version()`), which `%server_version%`
+//! prefers. This table of protocol numbers verified against a live server is the fallback while
+//! that read has not happened or came back empty, and `[server] version_name` overrides both.
 
 /// Protocol number and game version name of verified servers.
 ///

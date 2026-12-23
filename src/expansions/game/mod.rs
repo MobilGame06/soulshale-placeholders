@@ -148,7 +148,9 @@ pub(crate) mod testing {
             tick: 123_456,
             tick_rate: 20.0,
             motd: None,
+            motd_plain: None,
             protocol: None,
+            version: None,
             started_at_ms: 1_000,
             refreshed_at_ms: 2_000,
         });

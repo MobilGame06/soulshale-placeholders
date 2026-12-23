@@ -17,6 +17,7 @@
 
 pub mod api;
 pub mod commands;
+pub mod component;
 pub mod engine;
 pub mod expansions;
 pub mod host;
