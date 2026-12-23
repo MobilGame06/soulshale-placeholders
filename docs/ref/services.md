@@ -2,7 +2,7 @@
 
 Three built-in expansions talk to other plugins through the Soulshale host's standard contracts. All of them
 are optional: no other plugin is required, and none of them is a dependency of any plugin. Code:
-`src/expansions/services/`. Author `Soulshale`, version `1.0.0` (the crate version), persistent. The index of
+`src/expansions/services/`. Author `Soulshale`, version `1.0.1` (the crate version), persistent. The index of
 all namespaces is [PLACEHOLDERS.md](../PLACEHOLDERS.md).
 
 Placeholders listed by `/papi info`: `groups` 12, `economy` 14, `service` 17 (43 in total).

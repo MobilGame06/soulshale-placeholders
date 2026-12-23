@@ -145,9 +145,7 @@ fn escape_ampersands(text: &str) -> String {
         out.push(c);
         if c == '&' {
             let next = chars.get(i + 1);
-            let code = next.is_none_or(|n| {
-                matches!(n, '0'..='9' | 'a'..='f' | 'A'..='F' | 'k'..='o' | 'K'..='O' | 'r' | 'R' | 'x' | 'X')
-            });
+            let code = next.is_none_or(|&n| is_code_char(n));
             if code {
                 out.push('&');
             }
@@ -161,6 +159,13 @@ struct Writer {
     formatted: String,
     chars: usize,
     current: Style,
+    /// The last segment ended with a literal `&` that was doubled in case a code follows.
+    doubled_tail: bool,
+}
+
+/// Whether `c` is a character that makes a preceding `&` a colour or format code.
+fn is_code_char(c: char) -> bool {
+    matches!(c, '0'..='9' | 'a'..='f' | 'A'..='F' | 'k'..='o' | 'K'..='O' | 'r' | 'R' | 'x' | 'X')
 }
 
 impl Writer {
@@ -171,10 +176,19 @@ impl Writer {
         let room = MAX_CHARS - self.chars;
         let text: String = text.chars().take(room).collect();
         self.chars += text.chars().count();
-        self.formatted.push_str(&style.codes_after(&self.current));
+        let codes = style.codes_after(&self.current);
+        if self.doubled_tail {
+            // The doubled `&` of the last segment is only needed when a code follows it.
+            if codes.is_empty() && !text.chars().next().is_some_and(is_code_char) {
+                self.formatted.pop();
+            }
+            self.doubled_tail = false;
+        }
+        self.formatted.push_str(&codes);
         self.current = style.clone();
         self.plain.push_str(&text);
         self.formatted.push_str(&escape_ampersands(&text));
+        self.doubled_tail = text.ends_with('&');
     }
 
     fn walk(&mut self, value: &Value, parent: &Style, depth: usize) {
@@ -222,10 +236,15 @@ pub fn flatten_json(json: &str) -> Flat {
         formatted: String::new(),
         chars: 0,
         current: Style::default(),
+        doubled_tail: false,
     };
     match serde_json::from_str::<Value>(json) {
         Ok(value) => w.walk(&value, &Style::default(), 0),
         Err(_) => w.push(json, &Style::default()),
+    }
+    if w.doubled_tail {
+        // Nothing follows the last `&`, so it is not doubled.
+        w.formatted.pop();
     }
     Flat {
         plain: w.plain,
@@ -337,7 +356,7 @@ mod tests {
         assert_eq!(f("{broken"), ("{broken".into(), "{broken".into()));
         assert_eq!(f(""), (String::new(), String::new()));
         assert_eq!(f("a & b").1, "a & b");
-        assert_eq!(f("a &").1, "a &&");
+        assert_eq!(f("a &").1, "a &");
     }
 
     #[test]
@@ -371,6 +390,21 @@ mod tests {
             .collect();
         let flat = flatten_json(&format!("[{}]", parts.join(",")));
         assert_eq!(flat.plain.chars().count(), MAX_CHARS);
+    }
+
+    #[test]
+    fn a_trailing_ampersand_is_doubled_only_before_a_code() {
+        // Nothing follows: not doubled.
+        assert_eq!(f(r#""Tom &""#).1, "Tom &");
+        // Plain text follows: not doubled.
+        assert_eq!(f(r#"["A&",{"text":"!"}]"#).1, "A&!");
+        // A colour code follows: doubled so that the `&` stays a letter.
+        assert_eq!(
+            f(r##"[{"text":"A&"},{"text":"B","color":"red"}]"##).1,
+            "A&&&cB"
+        );
+        // A code character starts the next segment: doubled.
+        assert_eq!(f(r#"["A&",{"text":"b"}]"#).1, "A&&b");
     }
 
     #[test]

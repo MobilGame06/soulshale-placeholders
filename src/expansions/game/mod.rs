@@ -37,7 +37,7 @@ pub fn all(_settings: &Settings, _snapshot: &Snapshot) -> Vec<Arc<dyn Expansion>
 /// The author shown in `/papi info`.
 pub(crate) const AUTHOR: &str = "soulshale";
 /// The version shown in `/papi info`.
-pub(crate) const VERSION: &str = "1.0.0";
+pub(crate) const VERSION: &str = "1.0.1";
 
 /// The longest date pattern (bytes) `%time_...%` and `%server_time_...%` format. The date
 /// formatter is linear; the cap only bounds the work and the output of one placeholder.

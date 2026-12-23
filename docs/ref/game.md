@@ -46,7 +46,7 @@ Rules for all four expansions:
 
 ## player
 
-The player the text is for. Author `soulshale`, version `1.0.0`, persistent. 75 placeholders.
+The player the text is for. Author `soulshale`, version `1.0.1`, persistent. 76 placeholders.
 
 | Placeholder | Needs | Age | Returns | Missing / unknown | Example |
 |---|---|---|---|---|---|
@@ -159,7 +159,7 @@ level, bed and compass position, IP address, client brand, whitelist and ban sta
 
 ## server
 
-Needs no player. Author `soulshale`, version `1.0.0`, persistent. 17 placeholders.
+Needs no player. Author `soulshale`, version `1.0.1`, persistent. 25 placeholders.
 
 | Placeholder | Needs | Age | Returns | Missing / unknown | Example |
 |---|---|---|---|---|---|
@@ -172,7 +172,7 @@ Needs no player. Author `soulshale`, version `1.0.0`, persistent. 17 placeholder
 | `%server_mspt_colored%` | - | snapshot | MSPT with a colour code: `&a` up to 40, `&e` up to 50, else `&c` | as `%server_tps%` | `&a12.35` |
 | `%server_tick%` | - | snapshot | Tick counter | Unresolved before the first refresh | `123456` |
 | `%server_tick_rate%` | - | snapshot | Target ticks per second with decimals | as `%server_tps%` | `20.00` |
-| `%server_motd%` | - | snapshot | The server list text (`server::motd()`: what a plugin last set, else the configured one), flattened from its JSON component to text with `&` codes (`&6`, `&#rrggbb`, `&l`, ...). A literal `&` before a code letter is doubled. Re-read at every refresh, so a changed MOTD shows within `snapshot.refresh_ticks` | Unresolved until the first refresh. An empty MOTD gives an empty text | `&6Soulshale &7Server` |
+| `%server_motd%` | - | snapshot | The server list text (`server::motd()`: what a plugin last set, else the configured one), flattened from its JSON component to text with `&` codes (`&6`, `&#rrggbb`, `&l`, ...). A literal `&` before a code letter is doubled; a literal `&#rrggbb` in the text cannot be told apart from a colour. Re-read at every refresh, so a changed MOTD shows within `snapshot.refresh_ticks` | Unresolved until the first refresh. An empty MOTD gives an empty text | `&6Soulshale &7Server` |
 | `%server_motd_plain%` | - | snapshot | The same without codes | as `%server_motd%` | `Soulshale Server` |
 | `%server_protocol%` | - | snapshot | The server's protocol number (`server::version()`, else `network::protocol_version`) | Unresolved until it could be read | `779` |
 | `%server_version%` (alias `%server_version_name%`) | - | snapshot | The game version name. `[server] version_name` wins when set, else the game version the server reports (`server::version()`), else the table of verified protocol numbers (`KNOWN_VERSIONS`) | `unknown` when nothing is known | `26.4.1` |
@@ -190,13 +190,13 @@ Needs no player. Author `soulshale`, version `1.0.0`, persistent. 17 placeholder
 The new version, MOTD and display name placeholders need Soulshale beta.37 or newer. The colour thresholds are constants in `src/expansions/game/server.rs`. "Uptime" and "started" are the age of
 this plugin, not of the server process.
 
-Not available: `name`, `version` (no SDK getter), `unique_joins`, `has_whitelist`, `ram_*` (no process memory
+Not available: `unique_joins`, `has_whitelist`, `ram_*` (no process memory
 API), `total_chunks`, `total_entities`, `total_living_entities`, `tps_1` / `tps_5` / `tps_15` (the SDK reports
 one current value, not averages), `countdown_<pattern>_<time>`.
 
 ## world
 
-Author `soulshale`, version `1.0.0`, persistent. 31 placeholders. Most take a world as the last parameter.
+Author `soulshale`, version `1.0.1`, persistent. 31 placeholders. Most take a world as the last parameter.
 Without one they use the world of the player the text is for, so `%world_players%` equals `%world_players_$%`.
 `$` means the local (player's) world. Wrap a name that contains `_` in stars: `%world_time_*Welt_Nether*%`.
 The stars are optional when the name is the whole rest of the placeholder (`%world_name_Welt_Nether%` works).
@@ -254,7 +254,7 @@ permissions and economy plugins).
 ## time
 
 The current date and time. Needs no player, all rows are `live`, all always resolve (except for patterns, see
-the last rows). Author `soulshale`, version `1.0.0`, persistent. 16 placeholders. Uses
+the last rows). Author `soulshale`, version `1.0.1`, persistent. 16 placeholders. Uses
 `format.utc_offset_minutes`.
 
 | Placeholder | Returns | Example (at 2026-12-22 18:00:00, offset +00:00) |
