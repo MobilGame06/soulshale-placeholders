@@ -8,7 +8,8 @@ config, a `/papi` command tree and a text API.
 It is optional everywhere: no plugin needs it, and it needs no other plugin.
 
 **Version 1.0.1**, built against Soulshale `0.1.0-beta.37` for Minecraft `26.4.1`. The plugin
-needs plugin API `1.0` and Soulshale beta.37 or newer (the version, MOTD and display name placeholders read what beta.37 added to the plugin API).
+needs plugin API `1.0` and Soulshale beta.37 or newer (the version, MOTD and display name
+placeholders read what beta.37 added to the plugin API). Tested live on beta.37.
 
 ## Documentation
 
@@ -517,7 +518,10 @@ permissions plugin's own namespace for permission checks.
 - Unit tests cover the engine, the util expansions and the data expansions.
 - Values are up to `snapshot.refresh_ticks` old (health, food, XP, held item and statistics: up to
   `snapshot.player_refresh_ticks`).
-- `%server_motd%`, `%server_version%`, `%server_name%`, `%server_software_version%` and `%player_displayname%` need Soulshale beta.37 or newer. On an older server this plugin does not load at all (the plugin API it is built against is missing there), so there is no partial mode.
+- `%server_motd%`, `%server_version%`, `%server_name%`, `%server_software_version%` and
+  `%player_displayname%` need Soulshale beta.37 or newer. On an older server (checked on beta.36)
+  the plugin does not load at all: the server logs `its load failed`, because the plugin API it is
+  built against is missing there. There is no partial mode.
 - MOTD and display names are flattened from JSON text components: colours, bold, italic, underline, strikethrough and obfuscation become `&` codes; translated, scoreboard, selector and NBT parts contribute nothing; text is cut at 4096 characters.
 - Not offered: memory and CPU use and tick windows (median, maximum, percentiles). They are not part of the beta.37 plugin API as this plugin uses it.
 - No `%permission_has_<node>%`: the check needs a player handle and
