@@ -7,8 +7,9 @@ config, a `/papi` command tree and a text API.
 
 It is optional everywhere: no plugin needs it, and it needs no other plugin.
 
-**Version 1.0.0**, built against Soulshale `0.1.0-beta.35` for Minecraft `26.4.1`. The plugin
-needs plugin API `1.0`.
+**Version 1.0.1**, built against Soulshale `0.1.0-beta.37` for Minecraft `26.4.1`. The plugin
+needs plugin API `1.0` and Soulshale beta.37 or newer (the version, MOTD and display name
+placeholders read what beta.37 added to the plugin API). Tested live on beta.37.
 
 ## Documentation
 
@@ -133,7 +134,7 @@ Wrong types and unknown values never stop the plugin: the default is used and a 
 | `snapshot.player_refresh_ticks` | integer | `20` | 1 to 1200 | Ticks between reads of one player's health, food, XP, air, flying, held item and statistics. The SDK reads them only on the player's own owner, so one task per player does it |
 | `snapshot.statistics` | list of strings | `["minecraft.custom:minecraft.play_time"]` | up to 32 names | Statistics `%player_statistic_<name>%` may answer, written like `minecraft.custom:minecraft.jump` (verified against a live server); the colon spelling `minecraft:custom:minecraft:jump` is converted to it and both collapse into one entry; one that is not listed stays unresolved. The play-time one also feeds `%player_playtime%`. Invalid entries warn and are dropped |
 | `snapshot.world_names` | list of strings | not set | | Extra world names to try when a world's name is unknown (`world`, `world_nether` and `world_the_end` are found by themselves, based on `level-name`) |
-| `server.version_name` | string | `""` | up to 64 characters, no control characters | Overrides `%server_version%`. Empty uses the table of verified protocol numbers (the SDK has no version getter). An invalid value warns and is ignored |
+| `server.version_name` | string | `""` | up to 64 characters, no control characters | Overrides `%server_version%` (not `%server_game_version%`). Empty uses the game version the server reports, and the table of verified protocol numbers if it reports none. An invalid value warns and is ignored |
 | `expansions.disabled` | list of strings | `[]` | built-in identifiers | Expansions to switch off, for example `["random"]`. A switched-off expansion answers nothing and its namespace is not registered with the host, so another plugin may provide it |
 | `[[custom.placeholder]]` | array of tables | none | up to 512 entries | Your own placeholders, see [Custom placeholders](#custom-placeholders) |
 
@@ -206,12 +207,12 @@ Output and safety:
 
 ## Expansions
 
-17 built-in expansions with 251 listed placeholders (plus your own `custom` entries). The index of all namespaces, including `perms` of `soulshale-perms`, is [docs/PLACEHOLDERS.md](docs/PLACEHOLDERS.md); the full placeholder tables are in the reference pages.
+17 built-in expansions with 260 listed placeholders (plus your own `custom` entries). The index of all namespaces, including `perms` of `soulshale-perms`, is [docs/PLACEHOLDERS.md](docs/PLACEHOLDERS.md); the full placeholder tables are in the reference pages.
 
 | Group | Expansion | Placeholders | What it answers | Reference |
 |---|---|---|---|---|
 | game | `player` | 75 | Name, UUID, ping, game mode, world, coordinates, facing, op state, locale, join and session times, health, food, XP, air, held item, statistics, play time | [game](docs/ref/game.md) |
-| game | `server` | 17 | Players online, slots, TPS, MSPT, tick counter, uptime, server time | [game](docs/ref/game.md) |
+| game | `server` | 25 | Players online, slots, TPS, MSPT, tick counter, MOTD, game version, software, uptime, server time | [game](docs/ref/game.md) |
 | game | `world` | 31 | World list and per-world time, weather, environment, day or night, player count | [game](docs/ref/game.md) |
 | game | `time` | 16 | Current date and time parts, Unix time, custom date patterns | [game](docs/ref/game.md) |
 | util | `math` | 3 | Expressions with operators, functions, precision and rounding modes | [util](docs/ref/util.md) |
@@ -505,7 +506,7 @@ caught: it answers nothing, and the first time is logged.
 [docs/ref/game.md](docs/ref/game.md), section "Not available" of each expansion): health, food,
 XP and level, air, flying, sneaking and sprinting, armor and held items, potion effects, biome,
 light level, IP address, bans and whitelist, play time and statistics, `has_permission`, the
-server's MOTD and version name, memory use, entity and chunk counts, and TPS averages. Use the
+memory and CPU use, entity and chunk counts, and TPS averages (`%server_mspt%` already is the average over the last 100 ticks). Use the
 permissions plugin's own namespace for permission checks.
 
 ## Limitations
@@ -517,8 +518,12 @@ permissions plugin's own namespace for permission checks.
 - Unit tests cover the engine, the util expansions and the data expansions.
 - Values are up to `snapshot.refresh_ticks` old (health, food, XP, held item and statistics: up to
   `snapshot.player_refresh_ticks`).
-- `%server_motd%` never resolves (the host provides no getter).
-- `%server_version%` comes from a table of verified protocol numbers plus the `server.version_name` override, because the SDK has no version getter (it answers `unknown` otherwise). `%player_displayname%` equals the player name because the SDK has no display name getter.
+- `%server_motd%`, `%server_version%`, `%server_name%`, `%server_software_version%` and
+  `%player_displayname%` need Soulshale beta.37 or newer. On an older server (checked on beta.36)
+  the plugin does not load at all: the server logs `its load failed`, because the plugin API it is
+  built against is missing there. There is no partial mode.
+- MOTD and display names are flattened from JSON text components: colours, bold, italic, underline, strikethrough and obfuscation become `&` codes; translated, scoreboard, selector and NBT parts contribute nothing; text is cut at 4096 characters.
+- Not offered: memory and CPU use and tick windows (median, maximum, percentiles). They are not part of the beta.37 plugin API as this plugin uses it.
 - No `%permission_has_<node>%`: the check needs a player handle and
   documents no thread rule.
 - The host has no wildcard expansion; see the permission nodes above.

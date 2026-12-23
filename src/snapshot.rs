@@ -11,8 +11,9 @@
 //! Health, food, XP, air, flying, sneaking, held item and statistics need the player's owner:
 //! one repeating task per player on that owner fills [`PlayerData::live`] (see
 //! [`crate::lifecycle`]). Until its first run a player has no live data. What the SDK cannot
-//! give at all is left out on purpose and is not faked: the chat display name (write only), the
-//! MOTD, client address and brand (the SDK offers no safe accessor to its text).
+//! give at all is left out on purpose and is not faked: the client address and brand (the SDK
+//! offers no safe accessor to its text). The display name, the MOTD and the version are read by
+//! the refresh (see [`ServerData`]).
 
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
@@ -57,9 +58,11 @@ pub struct LiveData {
 pub struct PlayerData {
     pub uuid: Uuid,
     pub name: String,
-    /// The chat name. The SDK has no getter, so this is the name until a plugin that sets
-    /// display names tells otherwise (TODO: no source).
+    /// The chat name as plain words (`Player::display_name`, flattened; the name itself until a
+    /// plugin sets another one, and when the read failed).
     pub display_name: String,
+    /// The chat name with `&` codes for its colours and decorations.
+    pub display_name_formatted: String,
     /// Latency in milliseconds.
     pub ping: i32,
     /// One of `abi::game_mode` (0 survival, 1 creative, 2 adventure, 3 spectator).
@@ -96,6 +99,7 @@ impl PlayerData {
             uuid,
             name: name.to_owned(),
             display_name: name.to_owned(),
+            display_name_formatted: name.to_owned(),
             ping: 0,
             game_mode: 0,
             op_level: 0,
@@ -203,6 +207,19 @@ pub fn dimension_of_environment(environment: u32) -> &'static str {
     }
 }
 
+/// The game version and software of the server.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct VersionData {
+    /// The Minecraft version, e.g. `26.4.1`.
+    pub game: String,
+    /// The Java protocol number of `game`.
+    pub protocol: i32,
+    /// The server software, e.g. `Soulshale`.
+    pub software: String,
+    /// The version of the software, e.g. `0.1.0-beta.37`.
+    pub software_version: String,
+}
+
 /// What the snapshot knows about the server.
 #[derive(Clone, Debug, Default)]
 pub struct ServerData {
@@ -213,10 +230,14 @@ pub struct ServerData {
     /// The server's tick count.
     pub tick: u64,
     pub tick_rate: f64,
-    /// TODO: the SDK has no MOTD getter, so this stays `None`.
+    /// The server list text with `&` codes (`server::motd()`, flattened); `None` until read.
     pub motd: Option<String>,
+    /// The same without codes.
+    pub motd_plain: Option<String>,
     /// The server's protocol number, read once; `None` until it could be read.
     pub protocol: Option<i32>,
+    /// The game version and the software (`server::version()`), read once; `None` until read.
+    pub version: Option<VersionData>,
     /// When the plugin started, in milliseconds since the epoch (an approximation of the
     /// server's uptime: the SDK has no uptime call).
     pub started_at_ms: i64,
@@ -376,6 +397,9 @@ impl Snapshot {
                 if fresh.name.is_empty() {
                     fresh.name.clone_from(&old.name);
                     fresh.display_name.clone_from(&old.display_name);
+                    fresh
+                        .display_name_formatted
+                        .clone_from(&old.display_name_formatted);
                 }
             }
             next.insert(id, fresh);

@@ -8,7 +8,7 @@ plugin will need.
 ## Method and legend
 
 - SDK checkout (base for every path below):
-  `C:\Users\MobilGame06\.cargo\git\checkouts\soulshale-44bc0fc14e92fbc4\aacfa73`
+  `~/.cargo/git/checkouts/soulshale-44bc0fc14e92fbc4/aacfa73`
   Short form used below: `crates/...` relative to that root, `docs/...` likewise.
 - Line numbers were read from the checkout. Items marked **UNVERIFIED** were not confirmed in
   code or docs, or the claim rests on a reading I did not test.

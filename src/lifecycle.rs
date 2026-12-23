@@ -14,11 +14,13 @@ use soulshale_plugin::{
     Ctx, OfflinePlayer, Owner, Player, Result, Uuid, World, WorldHandle, event, server,
 };
 
+use crate::component;
 use crate::engine::Registry;
 use crate::engine::expansion::now_ms;
 use crate::settings::normalize_statistic;
 use crate::snapshot::{
-    LiveData, PlayerData, ServerData, Snapshot, Weather, WorldData, dimension_of_environment,
+    LiveData, PlayerData, ServerData, Snapshot, VersionData, Weather, WorldData,
+    dimension_of_environment,
 };
 use crate::state::{Placeholders, lock};
 
@@ -32,6 +34,8 @@ pub struct Refresher {
     level: OnceLock<String>,
     /// The server's protocol number, read once and cached (never read inside a placeholder).
     protocol: OnceLock<i32>,
+    /// The game version and software, read once (they stay the same while the server runs).
+    version: OnceLock<VersionData>,
     started_ms: i64,
     /// The per-player tasks that read health, food, XP and statistics on the player's owner:
     /// the task and when it was started (milliseconds).
@@ -217,6 +221,7 @@ impl Refresher {
             names: Mutex::default(),
             level: OnceLock::new(),
             protocol: OnceLock::new(),
+            version: OnceLock::new(),
             started_ms: now_ms(),
             player_tasks: Mutex::default(),
         }
@@ -408,8 +413,27 @@ impl Refresher {
         {
             let _ = self.protocol.set(protocol);
         }
+        if self.version.get().is_none()
+            && let Ok(v) = server::version()
+        {
+            let _ = self.version.set(VersionData {
+                game: v.game,
+                protocol: v.protocol,
+                software: v.software,
+                software_version: v.software_version,
+            });
+        }
         if let Ok(stats) = server::stats() {
             let previous = self.snapshot.server();
+            // A plugin may change the MOTD at any time, so it is read at every refresh; a
+            // failed read keeps the previous text.
+            let (motd, motd_plain) = match server::motd() {
+                Ok(text) => {
+                    let flat = component::flatten(&text);
+                    (Some(flat.formatted), Some(flat.plain))
+                }
+                Err(_) => (previous.motd.clone(), previous.motd_plain.clone()),
+            };
             self.snapshot.set_server(ServerData {
                 online: stats.online,
                 max_players: stats.max_players,
@@ -417,8 +441,10 @@ impl Refresher {
                 mspt: stats.mspt,
                 tick: stats.tick,
                 tick_rate: stats.tick_rate,
-                motd: previous.motd,
+                motd,
+                motd_plain,
                 protocol: self.protocol.get().copied(),
+                version: self.version.get().cloned(),
                 started_at_ms: self.started_ms,
                 refreshed_at_ms: started,
             });
@@ -466,6 +492,14 @@ fn fill_player(
     position: Option<soulshale_plugin::abi::players::PlayerPosition>,
     worlds: &[WorldData],
 ) {
+    if let Ok(name) = player.display_name() {
+        let flat = component::flatten(&name);
+        // An empty answer keeps the previous name: a blank name helps nobody.
+        if !flat.plain.is_empty() {
+            data.display_name = flat.plain;
+            data.display_name_formatted = flat.formatted;
+        }
+    }
     if let Ok(info) = player.info() {
         data.ping = info.ping;
         data.game_mode = info.game_mode;

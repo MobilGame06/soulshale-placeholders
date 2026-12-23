@@ -1,4 +1,4 @@
-//! The `server` expansion: online count, TPS, MSPT, uptime and per-world counts.
+//! The `server` expansion: online count, TPS, MSPT, version, MOTD, uptime and per-world counts.
 
 use crate::engine::{Context, Expansion, format};
 
@@ -25,9 +25,14 @@ const KEYS: &[&str] = &[
     "tick",
     "tick_rate",
     "motd",
+    "motd_plain",
     "protocol",
     "version",
     "version_name",
+    "game_version",
+    "name",
+    "software",
+    "software_version",
     "uptime",
     "uptime_seconds",
     "uptime_ms",
@@ -51,7 +56,7 @@ impl Expansion for ServerExpansion {
         VERSION
     }
     fn description(&self) -> &str {
-        "Server numbers: online players, TPS, MSPT, ticks, protocol, version, uptime and the date."
+        "Server numbers: online players, TPS, MSPT, ticks, MOTD, game version, software, protocol, uptime and the date."
     }
     fn placeholders(&self) -> Vec<String> {
         listing("server", KEYS)
@@ -99,10 +104,25 @@ impl Expansion for ServerExpansion {
             "tick" => measured.then(|| s.tick.to_string())?,
             "tick_rate" => format::number(finite_measured(s.tick_rate, measured)?, decimals, false),
             "motd" => s.motd.clone()?,
-            "protocol" => s.protocol?.to_string(),
+            "motd_plain" => s.motd_plain.clone()?,
+            "protocol" => s
+                .version
+                .as_ref()
+                .map(|v| v.protocol)
+                .or(s.protocol)?
+                .to_string(),
             "version" | "version_name" => {
-                versions::version_name(KNOWN_VERSIONS, s.protocol, &settings.server.version_name)
+                if !settings.server.version_name.is_empty() {
+                    settings.server.version_name.clone()
+                } else if let Some(v) = s.version.as_ref().filter(|v| !v.game.is_empty()) {
+                    v.game.clone()
+                } else {
+                    versions::version_name(KNOWN_VERSIONS, s.protocol, "")
+                }
             }
+            "game_version" => s.version.as_ref().map(|v| v.game.clone())?,
+            "name" | "software" => s.version.as_ref().map(|v| v.software.clone())?,
+            "software_version" => s.version.as_ref().map(|v| v.software_version.clone())?,
             "uptime" => format::duration_ms(uptime_ms(), 0),
             "uptime_seconds" => (uptime_ms() / 1000).to_string(),
             "uptime_ms" => uptime_ms().to_string(),
@@ -188,6 +208,116 @@ mod tests {
         assert_eq!(v("server_tick_rate").as_deref(), Some("20.00"));
         assert_eq!(v("server_MAX_Players").as_deref(), Some("20"));
         assert_eq!(v("server_motd"), None);
+        assert_eq!(v("server_motd_plain"), None);
+    }
+
+    fn version_data() -> crate::snapshot::VersionData {
+        crate::snapshot::VersionData {
+            game: "26.4.1".into(),
+            protocol: 779,
+            software: "Soulshale".into(),
+            software_version: "0.1.0-beta.37".into(),
+        }
+    }
+
+    #[test]
+    fn sdk_version_placeholders() {
+        let r = with_server(|s| s.version = Some(version_data()));
+        for (ph, want) in [
+            ("server_version", "26.4.1"),
+            ("server_version_name", "26.4.1"),
+            ("server_VERSION", "26.4.1"),
+            ("server_game_version", "26.4.1"),
+            ("server_name", "Soulshale"),
+            ("server_software", "Soulshale"),
+            ("server_software_version", "0.1.0-beta.37"),
+            ("server_protocol", "779"),
+        ] {
+            assert_eq!(val(&r, ph, None).as_deref(), Some(want), "{ph}");
+        }
+    }
+
+    #[test]
+    fn sdk_version_beats_the_table_and_the_override_beats_the_sdk() {
+        // The SDK protocol wins over a cached older one; the name is the SDK's, not the table's.
+        let r = with_server(|s| {
+            s.protocol = Some(1);
+            s.version = Some(version_data());
+        });
+        assert_eq!(val(&r, "server_protocol", None).as_deref(), Some("779"));
+        assert_eq!(val(&r, "server_version", None).as_deref(), Some("26.4.1"));
+        let mut settings = crate::settings::Settings::default();
+        settings.server.version_name = "9.9".into();
+        r.set_settings(settings);
+        assert_eq!(val(&r, "server_version", None).as_deref(), Some("9.9"));
+        // The explicit game version is never overridden.
+        assert_eq!(
+            val(&r, "server_game_version", None).as_deref(),
+            Some("26.4.1")
+        );
+    }
+
+    #[test]
+    fn version_without_sdk_data_falls_back() {
+        for ph in [
+            "server_game_version",
+            "server_name",
+            "server_software",
+            "server_software_version",
+        ] {
+            assert_eq!(v(ph), None, "{ph}");
+        }
+        assert_eq!(v("server_version").as_deref(), Some("unknown"));
+        let r = with_server(|s| s.protocol = Some(779));
+        assert_eq!(val(&r, "server_version", None).as_deref(), Some("26.4.1"));
+        // An empty game name from the host does not hide the table.
+        let r = with_server(|s| {
+            s.protocol = Some(779);
+            s.version = Some(crate::snapshot::VersionData::default());
+        });
+        assert_eq!(val(&r, "server_version", None).as_deref(), Some("26.4.1"));
+        assert_eq!(val(&r, "server_name", None).as_deref(), Some(""));
+    }
+
+    #[test]
+    fn motd_placeholders() {
+        let r = with_server(|s| {
+            s.motd = Some("&6Hello &lWorld".into());
+            s.motd_plain = Some("Hello World".into());
+        });
+        assert_eq!(
+            val(&r, "server_motd", None).as_deref(),
+            Some("&6Hello &lWorld")
+        );
+        assert_eq!(
+            val(&r, "server_MOTD_Plain", None).as_deref(),
+            Some("Hello World")
+        );
+        let r = with_server(|s| {
+            s.motd = Some(String::new());
+            s.motd_plain = Some(String::new());
+        });
+        assert_eq!(val(&r, "server_motd", None).as_deref(), Some(""));
+        assert_eq!(val(&r, "server_motd_plain", None).as_deref(), Some(""));
+        let r = with_server(|s| s.motd = Some("a\nb".into()));
+        assert_eq!(val(&r, "server_motd", None).as_deref(), Some("a\nb"));
+        assert_eq!(val(&r, "server_motd_plain", None), None);
+        assert_eq!(v("server_motd_"), None);
+        assert_eq!(v("server_motd_x"), None);
+    }
+
+    #[test]
+    fn new_names_are_listed() {
+        let list = ServerExpansion.placeholders();
+        for p in [
+            "%server_motd_plain%",
+            "%server_game_version%",
+            "%server_name%",
+            "%server_software%",
+            "%server_software_version%",
+        ] {
+            assert!(list.iter().any(|x| x == p), "{p}");
+        }
     }
 
     #[test]
