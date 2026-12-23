@@ -4,6 +4,20 @@ All notable changes to this project are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.2] - unreleased
+
+Needs Soulshale beta.37 or newer; built against beta.37 (SDK tag `v0.1.0-beta.37+mc26.4.1`).
+
+### Added
+
+- Tick windows from the host's `tick_window` (read once per snapshot refresh): `%server_tps_1m%` and `%server_tps_5m%` (last 1200 and 6000 ticks) and `%server_mspt_mean%`, `%server_mspt_median%`, `%server_mspt_p95%`, `%server_mspt_min%`, `%server_mspt_max%` (the minute by default; add `_1m` or `_5m`). Coloured variants with `_colored` use the thresholds of `%server_tps_colored%` and `%server_mspt_colored%`. A window is unresolved until that many ticks ran, when the read fails, or for a broken figure.
+- `%player_listname%` (alias `%player_list_name%`) and `%player_listname_plain%`: the tab list name from `Player::list_name`.
+- `%player_handshake_host%`: the host the client typed, from the login event (`LoginEvent::handshake_host`), kept until the player leaves.
+
+### Changed
+
+- The version shown by the built-in `player`, `server`, `world` and `time` expansions follows the crate version.
+
 ## [1.0.1] - 2026-12-23
 
 Needs Soulshale beta.37 or newer; built against beta.37 (SDK tag `v0.1.0-beta.37+mc26.4.1`).

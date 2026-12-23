@@ -63,6 +63,14 @@ pub struct PlayerData {
     pub display_name: String,
     /// The chat name with `&` codes for its colours and decorations.
     pub display_name_formatted: String,
+    /// The name of the tab list as plain words (`Player::list_name`, flattened; the name itself
+    /// until a plugin sets another one, and when the read failed).
+    pub list_name: String,
+    /// The tab list name with `&` codes.
+    pub list_name_formatted: String,
+    /// The host the client typed, as its handshake carried it (`LoginEvent::handshake_host`);
+    /// `None` when the login event was not seen or the client sent none.
+    pub handshake_host: Option<String>,
     /// Latency in milliseconds.
     pub ping: i32,
     /// One of `abi::game_mode` (0 survival, 1 creative, 2 adventure, 3 spectator).
@@ -100,6 +108,9 @@ impl PlayerData {
             name: name.to_owned(),
             display_name: name.to_owned(),
             display_name_formatted: name.to_owned(),
+            list_name: name.to_owned(),
+            list_name_formatted: name.to_owned(),
+            handshake_host: None,
             ping: 0,
             game_mode: 0,
             op_level: 0,
@@ -146,6 +157,11 @@ pub fn game_mode_name(id: u32) -> &'static str {
         _ => "unknown",
     }
 }
+
+/// How long the host of a login that has not joined is kept (milliseconds).
+const HANDSHAKE_KEEP_MS: i64 = 600_000;
+/// The most logins kept that have not joined (a flood of refused logins cannot grow it).
+const HANDSHAKE_PENDING_MAX: usize = 1024;
 
 /// The weather of the server.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -220,6 +236,26 @@ pub struct VersionData {
     pub software_version: String,
 }
 
+/// The longest window the server reports (`server::tick_window`): five minutes of ticks.
+pub const TICK_WINDOW_MAX: u32 = 6000;
+/// Ticks in the one-minute window (60 s at 20 ticks per second).
+pub const TICK_WINDOW_1M: u32 = 1200;
+/// Ticks in the five-minute window.
+pub const TICK_WINDOW_5M: u32 = TICK_WINDOW_MAX;
+
+/// The figures of the last N ticks (`server::tick_window`), read at a refresh.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TickWindow {
+    /// Ticks per second over the window.
+    pub tps: f64,
+    /// Mean, median, 95th percentile, shortest and longest tick in milliseconds.
+    pub mean: f64,
+    pub median: f64,
+    pub p95: f64,
+    pub min: f64,
+    pub max: f64,
+}
+
 /// What the snapshot knows about the server.
 #[derive(Clone, Debug, Default)]
 pub struct ServerData {
@@ -230,6 +266,10 @@ pub struct ServerData {
     /// The server's tick count.
     pub tick: u64,
     pub tick_rate: f64,
+    /// The last minute of ticks; `None` until that many ticks ran or when the read failed.
+    pub window_1m: Option<TickWindow>,
+    /// The last five minutes of ticks, by the same rule.
+    pub window_5m: Option<TickWindow>,
     /// The server list text with `&` codes (`server::motd()`, flattened); `None` until read.
     pub motd: Option<String>,
     /// The same without codes.
@@ -252,6 +292,9 @@ struct Data {
     /// When players left (milliseconds), so a refresh that was reading while they quit does
     /// not bring them back.
     departed: HashMap<u128, i64>,
+    /// Handshake hosts of players that logged in and have not joined yet (the login event comes
+    /// first), with the time of the login; dropped at join, quit or when old.
+    handshakes: HashMap<u128, (String, i64)>,
     server: ServerData,
     worlds: Vec<WorldData>,
 }
@@ -335,10 +378,44 @@ impl Snapshot {
     // Writing (the refresher and the event handlers).
 
     /// Adds or replaces a player.
-    pub fn upsert_player(&self, player: PlayerData) {
+    pub fn upsert_player(&self, mut player: PlayerData) {
         let mut data = self.write();
         data.departed.remove(&player.id());
+        if player.handshake_host.is_none()
+            && let Some((host, _)) = data.handshakes.remove(&player.id())
+        {
+            player.handshake_host = Some(host);
+        }
         data.players.insert(player.id(), player);
+    }
+
+    /// Remembers the host a player's client typed (the login event). An empty host clears it.
+    /// Kept for an online player at once and for one that has not joined yet until it does;
+    /// entries of logins that never joined are dropped after ten minutes.
+    pub fn note_handshake_host(&self, uuid: Uuid, host: &str, now_ms: i64) {
+        let mut data = self.write();
+        let id = uuid.to_u128();
+        let host = Some(host.to_owned()).filter(|h| !h.is_empty());
+        if let Some(player) = data.players.get_mut(&id) {
+            player.handshake_host = host;
+            return;
+        }
+        data.handshakes
+            .retain(|_, (_, at)| now_ms.saturating_sub(*at) < HANDSHAKE_KEEP_MS);
+        match host {
+            Some(host) if data.handshakes.len() < HANDSHAKE_PENDING_MAX => {
+                data.handshakes.insert(id, (host, now_ms));
+            }
+            Some(_) => {}
+            None => {
+                data.handshakes.remove(&id);
+            }
+        }
+    }
+
+    /// How many logins wait for their join (tests and diagnostics).
+    pub fn pending_handshakes(&self) -> usize {
+        self.read().handshakes.len()
     }
 
     /// Changes a player in place; false when it is not in the snapshot.
@@ -361,6 +438,7 @@ impl Snapshot {
         let mut data = self.write();
         let id = uuid.to_u128();
         data.departed.insert(id, now_ms);
+        data.handshakes.remove(&id);
         // Old marks only matter to a refresh that started before them; one hour is far more
         // than a refresh takes.
         if data.departed.len() > 64 {
@@ -392,6 +470,7 @@ impl Snapshot {
                 fresh.first_played = old.first_played.or(fresh.first_played);
                 fresh.last_played = old.last_played.or(fresh.last_played);
                 fresh.joined_at_ms = old.joined_at_ms;
+                fresh.handshake_host = old.handshake_host.clone().or(fresh.handshake_host);
                 // Written by the player's own task, never by a refresh.
                 fresh.live.clone_from(&old.live);
                 if fresh.name.is_empty() {
@@ -400,7 +479,15 @@ impl Snapshot {
                     fresh
                         .display_name_formatted
                         .clone_from(&old.display_name_formatted);
+                    fresh.list_name.clone_from(&old.list_name);
+                    fresh
+                        .list_name_formatted
+                        .clone_from(&old.list_name_formatted);
                 }
+            } else if fresh.handshake_host.is_none()
+                && let Some((host, _)) = data.handshakes.remove(&id)
+            {
+                fresh.handshake_host = Some(host);
             }
             next.insert(id, fresh);
         }
@@ -560,6 +647,96 @@ mod tests {
         s.apply_players(vec![player(1, "a", 10)], 0);
         assert_eq!(s.player(uuid(1)).and_then(|p| p.live), Some(live));
         assert!(s.player(uuid(2)).is_none());
+    }
+
+    #[test]
+    fn a_login_host_waits_for_the_join() {
+        let s = Snapshot::new();
+        s.note_handshake_host(uuid(1), "mc.example.org", 1000);
+        assert_eq!(s.pending_handshakes(), 1);
+        s.upsert_player(player(1, "a", 1500));
+        assert_eq!(s.pending_handshakes(), 0);
+        assert_eq!(
+            s.player(uuid(1)).and_then(|p| p.handshake_host).as_deref(),
+            Some("mc.example.org")
+        );
+        // A later login of an online player changes the host at once.
+        s.note_handshake_host(uuid(1), "other.example.org", 2000);
+        assert_eq!(
+            s.player(uuid(1)).and_then(|p| p.handshake_host).as_deref(),
+            Some("other.example.org")
+        );
+        assert_eq!(s.pending_handshakes(), 0);
+        // An empty host is no host.
+        s.note_handshake_host(uuid(1), "", 2500);
+        assert_eq!(s.player(uuid(1)).and_then(|p| p.handshake_host), None);
+    }
+
+    #[test]
+    fn a_refresh_keeps_the_login_host() {
+        let s = Snapshot::new();
+        s.note_handshake_host(uuid(1), "a.example.org", 10);
+        s.upsert_player(player(1, "a", 20));
+        // The refresh built its copy from the snapshot before or after: either way it stays.
+        s.apply_players(vec![player(1, "a", 20)], 0);
+        assert_eq!(
+            s.player(uuid(1)).and_then(|p| p.handshake_host).as_deref(),
+            Some("a.example.org")
+        );
+        // A player only the refresh knows still gets the pending host.
+        s.note_handshake_host(uuid(2), "b.example.org", 10);
+        s.apply_players(vec![player(1, "a", 20), player(2, "b", 20)], 0);
+        assert_eq!(
+            s.player(uuid(2)).and_then(|p| p.handshake_host).as_deref(),
+            Some("b.example.org")
+        );
+        assert_eq!(s.pending_handshakes(), 0);
+    }
+
+    #[test]
+    fn the_login_host_is_forgotten_at_quit_and_when_old() {
+        let s = Snapshot::new();
+        s.note_handshake_host(uuid(1), "a", 0);
+        s.remove_player_at(uuid(1), 5);
+        assert_eq!(s.pending_handshakes(), 0);
+        s.upsert_player(player(1, "a", 6));
+        assert_eq!(s.player(uuid(1)).and_then(|p| p.handshake_host), None);
+        // A login that never joined goes after ten minutes, with the next login.
+        s.note_handshake_host(uuid(2), "x", 0);
+        s.note_handshake_host(uuid(3), "y", 599_999);
+        assert_eq!(s.pending_handshakes(), 2);
+        s.note_handshake_host(uuid(4), "z", 600_001);
+        assert_eq!(s.pending_handshakes(), 2);
+        // A flood of logins that never join cannot grow the map without bound.
+        for n in 0..5000u128 {
+            s.note_handshake_host(uuid(100 + n), "h", 700_000);
+        }
+        assert!(s.pending_handshakes() <= 1024);
+        // An empty host clears a pending one.
+        s.note_handshake_host(uuid(2), "x", 700_000);
+        s.note_handshake_host(uuid(2), "", 700_000);
+        s.upsert_player(player(2, "b", 700_001));
+        assert_eq!(s.player(uuid(2)).and_then(|p| p.handshake_host), None);
+    }
+
+    #[test]
+    fn a_new_entry_has_the_name_as_list_name() {
+        let p = player(1, "Steve", 0);
+        assert_eq!(
+            (p.list_name.as_str(), p.list_name_formatted.as_str()),
+            ("Steve", "Steve")
+        );
+        assert_eq!(p.handshake_host, None);
+        // A refresh that read no name keeps the old tab name.
+        let s = Snapshot::new();
+        let mut old = player(1, "Steve", 0);
+        old.list_name = "[V] Steve".into();
+        old.list_name_formatted = "&6[V] Steve".into();
+        s.upsert_player(old);
+        s.apply_players(vec![player(1, "", 0)], 0);
+        let p = s.player(uuid(1)).expect("player");
+        assert_eq!(p.list_name, "[V] Steve");
+        assert_eq!(p.list_name_formatted, "&6[V] Steve");
     }
 
     #[test]
