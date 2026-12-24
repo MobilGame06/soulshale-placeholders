@@ -7,9 +7,11 @@ config, a `/papi` command tree and a text API.
 
 It is optional everywhere: no plugin needs it, and it needs no other plugin.
 
-**Version 1.0.2**, built against Soulshale `0.1.0-beta.37` for Minecraft `26.4.1`. The plugin
-needs plugin API `1.0` and Soulshale beta.37 or newer (the version, MOTD, name, handshake host and tick window
-placeholders read what beta.37 added to the plugin API). Tested live on beta.37.
+**Version 1.0.2**, built against Soulshale `0.1.0-beta.38` for Minecraft `26.4.1`. The plugin
+needs plugin API `1.0` and Soulshale beta.38 or newer (the version, MOTD, name, handshake host and tick window
+placeholders read what beta.38 added to the plugin API). Tested live on beta.38.
+
+The plugin list entry (name, description, category) is in `soulshale-plugin.toml`; its icon is `assets/icon.png`.
 
 ## Documentation
 
@@ -519,11 +521,11 @@ permissions plugin's own namespace for permission checks.
 - Values are up to `snapshot.refresh_ticks` old (health, food, XP, held item and statistics: up to
   `snapshot.player_refresh_ticks`).
 - `%server_motd%`, `%server_version%`, `%server_name%`, `%server_software_version%` and
-  `%player_displayname%`, `%player_listname%`, `%player_handshake_host%` and the tick window placeholders need Soulshale beta.37 or newer. On an older server (checked on beta.36)
+  `%player_displayname%`, `%player_listname%`, `%player_handshake_host%` and the tick window placeholders need Soulshale beta.38 or newer. On an older server (checked on beta.36)
   the plugin does not load at all: the server logs `its load failed`, because the plugin API it is
   built against is missing there. There is no partial mode.
 - MOTD and display names are flattened from JSON text components: colours, bold, italic, underline, strikethrough and obfuscation become `&` codes; translated, scoreboard, selector and NBT parts contribute nothing; text is cut at 4096 characters.
-- Not offered: memory and CPU use. They are not part of the beta.37 plugin API as this plugin uses it. The tick windows are limited to the last five minutes (6000 ticks) and show nothing until that many ticks ran.
+- Not offered: memory and CPU use. They are not part of the beta.38 plugin API as this plugin uses it. The tick windows are limited to the last five minutes (6000 ticks) and show nothing until that many ticks ran.
 - No `%permission_has_<node>%`: the check needs a player handle and
   documents no thread rule.
 - The host has no wildcard expansion; see the permission nodes above.

@@ -326,7 +326,7 @@ mod tests {
             game: "26.4.1".into(),
             protocol: 779,
             software: "Soulshale".into(),
-            software_version: "0.1.0-beta.37".into(),
+            software_version: "0.1.0-beta.38".into(),
         }
     }
 
@@ -340,7 +340,7 @@ mod tests {
             ("server_game_version", "26.4.1"),
             ("server_name", "Soulshale"),
             ("server_software", "Soulshale"),
-            ("server_software_version", "0.1.0-beta.37"),
+            ("server_software_version", "0.1.0-beta.38"),
             ("server_protocol", "779"),
         ] {
             assert_eq!(val(&r, ph, None).as_deref(), Some(want), "{ph}");

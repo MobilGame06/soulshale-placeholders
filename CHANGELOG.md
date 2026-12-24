@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [1.0.2] - unreleased
 
-Needs Soulshale beta.37 or newer; built against beta.37 (SDK tag `v0.1.0-beta.37+mc26.4.1`).
+Needs Soulshale beta.38 or newer; built against beta.38 (SDK tag `v0.1.0-beta.38+mc26.4.1`).
 
 ### Added
 

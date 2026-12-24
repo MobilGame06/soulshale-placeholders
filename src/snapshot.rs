@@ -245,7 +245,7 @@ pub struct VersionData {
     pub protocol: i32,
     /// The server software, e.g. `Soulshale`.
     pub software: String,
-    /// The version of the software, e.g. `0.1.0-beta.37`.
+    /// The version of the software, e.g. `0.1.0-beta.38`.
     pub software_version: String,
 }
 

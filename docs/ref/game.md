@@ -51,7 +51,7 @@ The player the text is for. Author `soulshale`, version `1.0.2`, persistent. 79 
 | Placeholder | Needs | Age | Returns | Missing / unknown | Example |
 |---|---|---|---|---|---|
 | `%player_name%` | player | join | The player's name | Unresolved without an online player | `Steve` |
-| `%player_displayname%` (alias `%player_display_name%`) | player | snapshot | The chat name (Bukkit's display name) with `&` codes for its colours and decorations, read with `Player::display_name`. Without a plugin that sets a display name it is the player name. Needs Soulshale beta.37 or newer | Unresolved without an online player. If the read fails or is empty the previous value (first the name) stays | `&c[Admin] &fSteve` |
+| `%player_displayname%` (alias `%player_display_name%`) | player | snapshot | The chat name (Bukkit's display name) with `&` codes for its colours and decorations, read with `Player::display_name`. Without a plugin that sets a display name it is the player name. Needs Soulshale beta.38 or newer | Unresolved without an online player. If the read fails or is empty the previous value (first the name) stays | `&c[Admin] &fSteve` |
 | `%player_displayname_plain%` (alias `%player_display_name_plain%`) | player | snapshot | The same without codes | as `%player_displayname%` | `[Admin] Steve` |
 | `%player_listname%` (alias `%player_list_name%`) | player | snapshot | The name of the tab list with `&` codes for its colours and decorations, read with `Player::list_name`. Without a plugin that sets one it is the player name | Unresolved without an online player. If the read fails or is empty the previous value (first the name) stays | `&6[VIP] &fSteve` |
 | `%player_listname_plain%` (alias `%player_list_name_plain%`) | player | snapshot | The same without codes | as `%player_listname%` | `[VIP] Steve` |
@@ -185,7 +185,7 @@ Needs no player. Author `soulshale`, version `1.0.2`, persistent. 36 placeholder
 | `%server_version%` (alias `%server_version_name%`) | - | snapshot | The game version name. `[server] version_name` wins when set, else the game version the server reports (`server::version()`), else the table of verified protocol numbers (`KNOWN_VERSIONS`) | `unknown` when nothing is known | `26.4.1` |
 | `%server_game_version%` | - | snapshot | The Minecraft version the server reports; unlike `%server_version%` the `version_name` override does not change it | Unresolved until the first refresh | `26.4.1` |
 | `%server_name%` (alias `%server_software%`) | - | snapshot | The server software | as `%server_game_version%` | `Soulshale` |
-| `%server_software_version%` | - | snapshot | The version of the server software | as `%server_game_version%` | `0.1.0-beta.37` |
+| `%server_software_version%` | - | snapshot | The version of the server software | as `%server_game_version%` | `0.1.0-beta.38` |
 | `%server_uptime%` | - | live | `1d 2h 3m 4s`, measured from when this plugin started | Always resolves | `1d 1h 1m 1s` |
 | `%server_uptime_seconds%` | - | live | The same in whole seconds | Always resolves | `90061` |
 | `%server_uptime_ms%` | - | live | The same in milliseconds | Always resolves | `90061000` |
@@ -194,7 +194,7 @@ Needs no player. Author `soulshale`, version `1.0.2`, persistent. 36 placeholder
 | `%server_time%` | - | live | Now, in `format.date_format` | Always resolves | `2026-12-22 18:00:00` |
 | `%server_time_<pattern>%` | - | live | Now with a pattern (at most 1024 bytes). `%server_time_HH:mm%` gives `18:00`. `%server_time_dd.MM.yyyy%` gives `22.12.2026` | Unresolved for a pattern over 256 bytes. Any other text is formatted as a pattern (letters without a token print themselves) | `18:00` |
 
-The new version, MOTD, display name, list name and handshake host placeholders need Soulshale beta.37 or newer. The window placeholders are read once per refresh (`snapshot.refresh_ticks`) with two `tick_window` calls (1200 and 6000 ticks), never while a placeholder resolves; the minute window of a server that started less than a minute ago is unresolved rather than a shorter average. `%server_tps%` and `%server_mspt%` keep their 100-tick figures. The colour thresholds are constants in `src/expansions/game/server.rs`. "Uptime" and "started" are the age of
+The new version, MOTD, display name, list name and handshake host placeholders need Soulshale beta.38 or newer. The window placeholders are read once per refresh (`snapshot.refresh_ticks`) with two `tick_window` calls (1200 and 6000 ticks), never while a placeholder resolves; the minute window of a server that started less than a minute ago is unresolved rather than a shorter average. `%server_tps%` and `%server_mspt%` keep their 100-tick figures. The colour thresholds are constants in `src/expansions/game/server.rs`. "Uptime" and "started" are the age of
 this plugin, not of the server process.
 
 Not available: `unique_joins`, `has_whitelist`, `ram_*` (no process memory
