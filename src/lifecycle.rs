@@ -19,8 +19,8 @@ use crate::engine::Registry;
 use crate::engine::expansion::now_ms;
 use crate::settings::normalize_statistic;
 use crate::snapshot::{
-    LiveData, PlayerData, ServerData, Snapshot, VersionData, Weather, WorldData,
-    dimension_of_environment,
+    LiveData, PlayerData, ServerData, Snapshot, TICK_WINDOW_1M, TICK_WINDOW_5M, TickWindow,
+    VersionData, Weather, WorldData, dimension_of_environment,
 };
 use crate::state::{Placeholders, lock};
 
@@ -174,6 +174,44 @@ pub fn held_from(
     } else {
         (kind, count)
     }
+}
+
+/// A tick window from what the host reported for `asked` ticks. `None` when fewer ticks ran
+/// than asked (the figures would describe a shorter time than their name says) or a figure is
+/// not a finite, non-negative number. Pure, so it is tested without a server.
+pub fn tick_window_from(
+    asked: u32,
+    stats: &soulshale_plugin::abi::server::TickWindowStats,
+) -> Option<TickWindow> {
+    if stats.ticks == 0 || stats.ticks < asked {
+        return None;
+    }
+    let window = TickWindow {
+        tps: stats.tps,
+        mean: stats.mean,
+        median: stats.median,
+        p95: stats.p95,
+        min: stats.min,
+        max: stats.max,
+    };
+    [
+        window.tps,
+        window.mean,
+        window.median,
+        window.p95,
+        window.min,
+        window.max,
+    ]
+    .iter()
+    .all(|v| v.is_finite() && *v >= 0.0)
+    .then_some(window)
+}
+
+/// Reads the window of the last `ticks` ticks from the server; `None` on an error or while
+/// fewer ticks ran. Called once per refresh, never while a placeholder resolves.
+fn read_tick_window(ticks: u32) -> Option<TickWindow> {
+    let stats = soulshale_plugin::raw::server::tick_window(ticks, 0.5).ok()?;
+    tick_window_from(ticks, &stats)
 }
 
 /// Reads one player on its owner. Every failed read leaves the field `None`.
@@ -441,6 +479,8 @@ impl Refresher {
                 mspt: stats.mspt,
                 tick: stats.tick,
                 tick_rate: stats.tick_rate,
+                window_1m: read_tick_window(TICK_WINDOW_1M),
+                window_5m: read_tick_window(TICK_WINDOW_5M),
                 motd,
                 motd_plain,
                 protocol: self.protocol.get().copied(),
@@ -500,6 +540,13 @@ fn fill_player(
             data.display_name_formatted = flat.formatted;
         }
     }
+    if let Ok(name) = player.list_name() {
+        let flat = component::flatten(&name);
+        if !flat.plain.is_empty() {
+            data.list_name = flat.plain;
+            data.list_name_formatted = flat.formatted;
+        }
+    }
     if let Ok(info) = player.info() {
         data.ping = info.ping;
         data.game_mode = info.game_mode;
@@ -525,6 +572,12 @@ fn fill_player(
 pub fn register_events(
     load: &mut soulshale_plugin::Load<Placeholders, soulshale_plugin::Concurrent>,
 ) -> Result<()> {
+    // The host the client typed is in the login event only; it comes before the join.
+    load.on::<event::PlayerLogin>().handle(|this, _, e| {
+        this.snapshot
+            .note_handshake_host(e.player(), e.handshake_host(), now_ms());
+        Ok(())
+    })?;
     load.on::<event::PlayerJoin>().handle(|this, _, e| {
         let uuid = e.player();
         this.snapshot
@@ -742,6 +795,59 @@ mod tests {
         assert_eq!(book.len(), 2);
         assert_eq!(book.take_all().len(), 2);
         assert!(book.is_empty());
+    }
+
+    fn stats(ticks: u32) -> soulshale_plugin::abi::server::TickWindowStats {
+        soulshale_plugin::abi::server::TickWindowStats {
+            size: 0,
+            ticks,
+            tps: 19.9,
+            mean: 10.0,
+            median: 9.0,
+            p95: 20.0,
+            min: 1.0,
+            max: 55.0,
+            percentile: 0.5,
+        }
+    }
+
+    #[test]
+    fn a_tick_window_needs_all_its_ticks() {
+        // Nothing ran yet, or fewer ticks than asked: unresolved.
+        assert_eq!(tick_window_from(1200, &stats(0)), None);
+        assert_eq!(tick_window_from(1200, &stats(1199)), None);
+        assert_eq!(tick_window_from(6000, &stats(1200)), None);
+        // The full window and more (a host that reports more than asked) resolve.
+        let w = tick_window_from(1200, &stats(1200)).expect("window");
+        assert_eq!((w.tps, w.mean, w.median), (19.9, 10.0, 9.0));
+        assert_eq!((w.p95, w.min, w.max), (20.0, 1.0, 55.0));
+        assert!(tick_window_from(1200, &stats(6000)).is_some());
+        assert!(tick_window_from(6000, &stats(6000)).is_some());
+        // Asking for no ticks still needs a tick to have run.
+        assert_eq!(tick_window_from(0, &stats(0)), None);
+        assert!(tick_window_from(0, &stats(1)).is_some());
+    }
+
+    #[test]
+    fn a_tick_window_with_a_broken_figure_is_dropped() {
+        for bad in [f64::NAN, f64::INFINITY, -1.0] {
+            for field in 0..6 {
+                let mut s = stats(1200);
+                match field {
+                    0 => s.tps = bad,
+                    1 => s.mean = bad,
+                    2 => s.median = bad,
+                    3 => s.p95 = bad,
+                    4 => s.min = bad,
+                    _ => s.max = bad,
+                }
+                assert_eq!(tick_window_from(1200, &s), None, "{field} {bad}");
+            }
+        }
+        // Zero figures are real.
+        let mut s = stats(1200);
+        s.min = 0.0;
+        assert!(tick_window_from(1200, &s).is_some());
     }
 
     #[test]

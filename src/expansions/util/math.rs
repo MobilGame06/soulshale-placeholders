@@ -33,7 +33,7 @@ expansion!(
     [
         "%math_<expression>%",
         "%math_<precision>_<expression>%",
-        "%math_<precision>:<rounding>_<expression>%"
+        "%math_<precision>:<mode>_<expression>%"
     ],
     request
 );

@@ -1,6 +1,7 @@
 //! The `server` expansion: online count, TPS, MSPT, version, MOTD, uptime and per-world counts.
 
 use crate::engine::{Context, Expansion, format};
+use crate::snapshot::{ServerData, TickWindow};
 
 use super::versions::{self, KNOWN_VERSIONS};
 use super::{AUTHOR, MAX_PATTERN_BYTES, VERSION, after_key, find_world, listing};
@@ -22,6 +23,17 @@ const KEYS: &[&str] = &[
     "tps_colored",
     "mspt",
     "mspt_colored",
+    "tps_1m",
+    "tps_5m",
+    "tps_1m_colored",
+    "tps_5m_colored",
+    "mspt_mean",
+    "mspt_median",
+    "mspt_p95",
+    "mspt_min",
+    "mspt_max",
+    "mspt_<stat>_<1m|5m>",
+    "mspt_<stat>_colored",
     "tick",
     "tick_rate",
     "motd",
@@ -137,9 +149,112 @@ impl Expansion for ServerExpansion {
                 &settings.format.date_format,
                 settings.format.utc_offset_minutes,
             ),
-            _ => return None,
+            _ => return window_value(&s, &key, decimals, measured),
         };
         Some(out)
+    }
+}
+
+/// A figure of a tick window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stat {
+    Tps,
+    Mean,
+    Median,
+    P95,
+    Min,
+    Max,
+}
+
+/// What `%server_tps_<window>[_colored]%` and `%server_mspt_<stat>[_<window>][_colored]%` ask.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct WindowKey {
+    stat: Stat,
+    /// `true` for the five minutes, `false` for the minute.
+    five_minutes: bool,
+    colored: bool,
+}
+
+/// Parses a lower-case key such as `tps_5m`, `mspt_p95`, `mspt_max_5m_colored`. The window of
+/// an `mspt_` key is the minute when none is named; `tps_` needs one (`tps` alone is the
+/// 100-tick figure). Anything else is `None`.
+fn parse_window_key(key: &str) -> Option<WindowKey> {
+    let window = |t: &str| match t {
+        "1m" => Some(false),
+        "5m" => Some(true),
+        _ => None,
+    };
+    let mut parts = key.split('_');
+    let (stat, mut five_minutes, named) = match parts.next()? {
+        "tps" => (Stat::Tps, window(parts.next()?)?, true),
+        "mspt" => {
+            let stat = match parts.next()? {
+                "mean" => Stat::Mean,
+                "median" => Stat::Median,
+                "p95" => Stat::P95,
+                "min" => Stat::Min,
+                "max" => Stat::Max,
+                _ => return None,
+            };
+            (stat, false, false)
+        }
+        _ => return None,
+    };
+    let mut colored = false;
+    let mut rest = parts.next();
+    if !named && let Some(w) = rest.and_then(window) {
+        five_minutes = w;
+        rest = parts.next();
+    }
+    if rest == Some("colored") {
+        colored = true;
+        rest = parts.next();
+    }
+    if rest.is_some() || parts.next().is_some() {
+        return None;
+    }
+    Some(WindowKey {
+        stat,
+        five_minutes,
+        colored,
+    })
+}
+
+/// The value of a window placeholder. An unknown key, a window that is not measured (too few
+/// ticks, a failed read, no refresh yet) and a broken figure all give `None` (unresolved).
+fn window_value(server: &ServerData, key: &str, decimals: usize, measured: bool) -> Option<String> {
+    let key = parse_window_key(key)?;
+    let window: TickWindow = if key.five_minutes {
+        server.window_5m
+    } else {
+        server.window_1m
+    }
+    .filter(|_| measured)?;
+    let value = match key.stat {
+        Stat::Tps => clamp_tps(window.tps, server.tick_rate, true)?,
+        Stat::Mean => window.mean,
+        Stat::Median => window.median,
+        Stat::P95 => window.p95,
+        Stat::Min => window.min,
+        Stat::Max => window.max,
+    };
+    if !value.is_finite() || value < 0.0 {
+        return None;
+    }
+    let number = format::number(value, decimals, false);
+    let color = match (key.colored, key.stat) {
+        (false, _) => "",
+        (true, Stat::Tps) => tps_color(value.min(cap_of(server.tick_rate))),
+        (true, _) => mspt_color(value),
+    };
+    Some(format!("{color}{number}"))
+}
+
+fn cap_of(tick_rate: f64) -> f64 {
+    if tick_rate.is_finite() && tick_rate > 0.0 {
+        tick_rate
+    } else {
+        20.0
     }
 }
 
@@ -150,12 +265,7 @@ fn finite_measured(value: f64, measured: bool) -> Option<f64> {
 /// A TPS is never shown above the tick rate (a catch-up burst can report more).
 fn clamp_tps(tps: f64, tick_rate: f64, measured: bool) -> Option<f64> {
     let tps = finite_measured(tps, measured)?;
-    let cap = if tick_rate.is_finite() && tick_rate > 0.0 {
-        tick_rate
-    } else {
-        20.0
-    };
-    Some(tps.min(cap))
+    Some(tps.min(cap_of(tick_rate)))
 }
 
 /// The `&` colour code for a TPS.
@@ -216,7 +326,7 @@ mod tests {
             game: "26.4.1".into(),
             protocol: 779,
             software: "Soulshale".into(),
-            software_version: "0.1.0-beta.37".into(),
+            software_version: "0.1.0-beta.38".into(),
         }
     }
 
@@ -230,7 +340,7 @@ mod tests {
             ("server_game_version", "26.4.1"),
             ("server_name", "Soulshale"),
             ("server_software", "Soulshale"),
-            ("server_software_version", "0.1.0-beta.37"),
+            ("server_software_version", "0.1.0-beta.38"),
             ("server_protocol", "779"),
         ] {
             assert_eq!(val(&r, ph, None).as_deref(), Some(want), "{ph}");
@@ -487,6 +597,321 @@ mod tests {
             "server_online__",
         ] {
             assert_eq!(v(ph), None, "{ph}");
+        }
+    }
+
+    fn win(tps: f64, mean: f64, median: f64, p95: f64, min: f64, max: f64) -> TickWindow {
+        TickWindow {
+            tps,
+            mean,
+            median,
+            p95,
+            min,
+            max,
+        }
+    }
+
+    fn with_windows(one: Option<TickWindow>, five: Option<TickWindow>) -> crate::engine::Registry {
+        with_server(|s| {
+            s.window_1m = one;
+            s.window_5m = five;
+        })
+    }
+
+    #[test]
+    fn window_values_by_window_and_stat() {
+        let r = with_windows(
+            Some(win(19.5, 20.1, 19.2, 33.333, 1.5, 61.999)),
+            Some(win(17.25, 30.0, 28.0, 45.5, 0.5, 120.0)),
+        );
+        for (ph, want) in [
+            ("server_tps_1m", "19.50"),
+            ("server_tps_5m", "17.25"),
+            ("server_mspt_mean", "20.10"),
+            ("server_mspt_median", "19.20"),
+            ("server_mspt_p95", "33.33"),
+            ("server_mspt_min", "1.50"),
+            ("server_mspt_max", "62.00"),
+            ("server_mspt_mean_1m", "20.10"),
+            ("server_mspt_median_1m", "19.20"),
+            ("server_mspt_p95_1m", "33.33"),
+            ("server_mspt_min_1m", "1.50"),
+            ("server_mspt_max_1m", "62.00"),
+            ("server_mspt_mean_5m", "30.00"),
+            ("server_mspt_median_5m", "28.00"),
+            ("server_mspt_p95_5m", "45.50"),
+            ("server_mspt_min_5m", "0.50"),
+            ("server_mspt_max_5m", "120.00"),
+            // Keywords ignore case.
+            ("server_TPS_5M", "17.25"),
+            ("server_Mspt_Max_5m", "120.00"),
+        ] {
+            assert_eq!(val(&r, ph, None).as_deref(), Some(want), "{ph}");
+        }
+        // The 100-tick figures are not touched.
+        assert_eq!(val(&r, "server_tps", None).as_deref(), Some("19.88"));
+        assert_eq!(val(&r, "server_mspt", None).as_deref(), Some("12.35"));
+    }
+
+    #[test]
+    fn window_values_honour_the_number_of_decimals() {
+        let r = with_windows(Some(win(19.5, 20.1, 19.2, 33.333, 1.5, 61.999)), None);
+        let mut settings = crate::settings::Settings::default();
+        settings.format.number_decimals = 0;
+        r.set_settings(settings.clone());
+        assert_eq!(val(&r, "server_tps_1m", None).as_deref(), Some("20"));
+        assert_eq!(val(&r, "server_mspt_max", None).as_deref(), Some("62"));
+        settings.format.number_decimals = 3;
+        r.set_settings(settings);
+        assert_eq!(val(&r, "server_mspt_p95", None).as_deref(), Some("33.333"));
+    }
+
+    #[test]
+    fn unmeasured_windows_are_unresolved() {
+        let all = [
+            "server_tps_1m",
+            "server_tps_5m",
+            "server_tps_1m_colored",
+            "server_tps_5m_colored",
+            "server_mspt_mean",
+            "server_mspt_median_5m",
+            "server_mspt_p95_1m",
+            "server_mspt_min",
+            "server_mspt_max_5m_colored",
+        ];
+        // No window at all (too few ticks ran, the read failed, or no refresh yet).
+        let r = with_windows(None, None);
+        for ph in all {
+            assert_eq!(val(&r, ph, None), None, "{ph}");
+        }
+        // Only the minute is known: the five minutes stay unresolved.
+        let r = with_windows(Some(win(20.0, 5.0, 5.0, 6.0, 4.0, 9.0)), None);
+        assert!(val(&r, "server_tps_1m", None).is_some());
+        assert!(val(&r, "server_mspt_max_1m_colored", None).is_some());
+        for ph in [
+            "server_tps_5m",
+            "server_tps_5m_colored",
+            "server_mspt_max_5m",
+        ] {
+            assert_eq!(val(&r, ph, None), None, "{ph}");
+        }
+        // Before the first refresh nothing is measured, even with a window set.
+        let r = with_server(|s| {
+            s.refreshed_at_ms = 0;
+            s.window_1m = Some(win(20.0, 5.0, 5.0, 6.0, 4.0, 9.0));
+            s.window_5m = s.window_1m;
+        });
+        for ph in all {
+            assert_eq!(val(&r, ph, None), None, "{ph}");
+        }
+    }
+
+    #[test]
+    fn broken_window_figures_are_unresolved() {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.5] {
+            let r = with_windows(
+                Some(win(bad, bad, bad, bad, bad, bad)),
+                Some(win(bad, bad, bad, bad, bad, bad)),
+            );
+            for ph in [
+                "server_tps_1m",
+                "server_tps_5m_colored",
+                "server_mspt_mean",
+                "server_mspt_median_5m",
+                "server_mspt_p95",
+                "server_mspt_min_5m_colored",
+                "server_mspt_max",
+            ] {
+                assert_eq!(val(&r, ph, None), None, "{ph} {bad}");
+            }
+        }
+        // One broken figure only hides that figure.
+        let r = with_windows(Some(win(20.0, f64::NAN, 5.0, 6.0, 4.0, 9.0)), None);
+        assert_eq!(val(&r, "server_mspt_mean", None), None);
+        assert_eq!(val(&r, "server_mspt_median", None).as_deref(), Some("5.00"));
+        assert_eq!(val(&r, "server_tps_1m", None).as_deref(), Some("20.00"));
+    }
+
+    #[test]
+    fn window_tps_is_capped_at_the_tick_rate() {
+        let r = with_windows(Some(win(25.0, 1.0, 1.0, 1.0, 1.0, 1.0)), None);
+        assert_eq!(val(&r, "server_tps_1m", None).as_deref(), Some("20.00"));
+        assert_eq!(
+            val(&r, "server_tps_1m_colored", None).as_deref(),
+            Some("&a20.00")
+        );
+        let r = with_server(|s| {
+            s.tick_rate = 40.0;
+            s.window_1m = Some(win(30.0, 1.0, 1.0, 1.0, 1.0, 1.0));
+        });
+        assert_eq!(val(&r, "server_tps_1m", None).as_deref(), Some("30.00"));
+        // A broken tick rate falls back to 20.
+        let r = with_server(|s| {
+            s.tick_rate = f64::NAN;
+            s.window_1m = Some(win(1e9, 1.0, 1.0, 1.0, 1.0, 1.0));
+        });
+        assert_eq!(val(&r, "server_tps_1m", None).as_deref(), Some("20.00"));
+        // Zero is a real (bad) measurement, not a missing one.
+        let r = with_windows(Some(win(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)), None);
+        assert_eq!(val(&r, "server_tps_1m", None).as_deref(), Some("0.00"));
+        assert_eq!(
+            val(&r, "server_tps_1m_colored", None).as_deref(),
+            Some("&c0.00")
+        );
+    }
+
+    #[test]
+    fn window_tps_colors_use_the_tps_thresholds() {
+        for (tps, text) in [
+            (20.0, "&a20.00"),
+            (18.0, "&a18.00"),
+            (17.99, "&e17.99"),
+            (15.0, "&e15.00"),
+            (14.99, "&c14.99"),
+            (25.0, "&a20.00"),
+        ] {
+            let r = with_windows(
+                Some(win(tps, 1.0, 1.0, 1.0, 1.0, 1.0)),
+                Some(win(tps, 1.0, 1.0, 1.0, 1.0, 1.0)),
+            );
+            assert_eq!(
+                val(&r, "server_tps_1m_colored", None).as_deref(),
+                Some(text)
+            );
+            assert_eq!(
+                val(&r, "server_tps_5m_colored", None).as_deref(),
+                Some(text)
+            );
+            assert_eq!(
+                val(&r, "server_TPS_5M_COLORED", None).as_deref(),
+                Some(text)
+            );
+        }
+    }
+
+    #[test]
+    fn window_mspt_colors_use_the_mspt_thresholds() {
+        for (ms, text) in [
+            (0.0, "&a0.00"),
+            (40.0, "&a40.00"),
+            (40.01, "&e40.01"),
+            (50.0, "&e50.00"),
+            (50.01, "&c50.01"),
+            (900.0, "&c900.00"),
+        ] {
+            let w = win(20.0, ms, ms, ms, ms, ms);
+            let r = with_windows(Some(w), Some(w));
+            for stat in ["mean", "median", "p95", "min", "max"] {
+                for ph in [
+                    format!("server_mspt_{stat}_colored"),
+                    format!("server_mspt_{stat}_1m_colored"),
+                    format!("server_mspt_{stat}_5m_colored"),
+                ] {
+                    assert_eq!(val(&r, &ph, None).as_deref(), Some(text), "{ph}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn window_keys_that_do_not_exist() {
+        let r = with_windows(
+            Some(win(20.0, 5.0, 5.0, 6.0, 4.0, 9.0)),
+            Some(win(20.0, 5.0, 5.0, 6.0, 4.0, 9.0)),
+        );
+        for ph in [
+            "server_tps_",
+            "server_tps_1",
+            "server_tps_1h",
+            "server_tps_15m",
+            "server_tps_10m",
+            "server_tps_0m",
+            "server_tps_1m_",
+            "server_tps_1m_color",
+            "server_tps_1m_colored_",
+            "server_tps_1m_colored_x",
+            "server_tps_colored_1m",
+            "server_tps_1m_5m",
+            "server_mspt_",
+            "server_mspt_avg",
+            "server_mspt_p99",
+            "server_mspt_max_",
+            "server_mspt_max_10m",
+            "server_mspt_max_1m_5m",
+            "server_mspt_max_colored_1m",
+            "server_mspt_max_colored_colored",
+            "server_mspt_max_1m_colored_x",
+            "server_mspt_1m",
+            "server_mspt_colored_x",
+            "server_mspt_max__colored",
+        ] {
+            assert_eq!(val(&r, ph, None), None, "{ph}");
+        }
+    }
+
+    #[test]
+    fn window_keys_parse() {
+        let k = |key| parse_window_key(key);
+        assert_eq!(
+            k("tps_1m"),
+            Some(WindowKey {
+                stat: Stat::Tps,
+                five_minutes: false,
+                colored: false
+            })
+        );
+        assert_eq!(
+            k("tps_5m_colored"),
+            Some(WindowKey {
+                stat: Stat::Tps,
+                five_minutes: true,
+                colored: true
+            })
+        );
+        assert_eq!(
+            k("mspt_p95"),
+            Some(WindowKey {
+                stat: Stat::P95,
+                five_minutes: false,
+                colored: false
+            })
+        );
+        assert_eq!(
+            k("mspt_min_5m"),
+            Some(WindowKey {
+                stat: Stat::Min,
+                five_minutes: true,
+                colored: false
+            })
+        );
+        assert_eq!(
+            k("mspt_max_colored"),
+            Some(WindowKey {
+                stat: Stat::Max,
+                five_minutes: false,
+                colored: true
+            })
+        );
+        assert_eq!(k("tps"), None);
+        assert_eq!(k(""), None);
+        assert_eq!(k("online"), None);
+    }
+
+    #[test]
+    fn window_placeholders_are_listed() {
+        let list = ServerExpansion.placeholders();
+        for p in [
+            "%server_tps_1m%",
+            "%server_tps_5m%",
+            "%server_tps_1m_colored%",
+            "%server_tps_5m_colored%",
+            "%server_mspt_mean%",
+            "%server_mspt_median%",
+            "%server_mspt_p95%",
+            "%server_mspt_min%",
+            "%server_mspt_max%",
+        ] {
+            assert!(list.iter().any(|x| x == p), "{p}");
         }
     }
 

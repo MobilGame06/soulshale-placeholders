@@ -15,6 +15,9 @@ const KEYS: &[&str] = &[
     "name",
     "displayname",
     "displayname_plain",
+    "listname",
+    "listname_plain",
+    "handshake_host",
     "uuid",
     "online",
     "ping",
@@ -182,6 +185,9 @@ impl Expansion for PlayerExpansion {
             "name" => p.name.clone(),
             "displayname" | "display_name" => p.display_name_formatted.clone(),
             "displayname_plain" | "display_name_plain" => p.display_name.clone(),
+            "listname" | "list_name" => p.list_name_formatted.clone(),
+            "listname_plain" | "list_name_plain" => p.list_name.clone(),
+            "handshake_host" => p.handshake_host.clone().filter(|h| !h.is_empty())?,
             "uuid" => hyphenated(p.id()),
             "ping" => p.ping.to_string(),
             "colored_ping" => {
@@ -650,6 +656,113 @@ mod tests {
             val(&r, "player_displayname", Some(2)).as_deref(),
             Some("Alex")
         );
+    }
+
+    #[test]
+    fn list_name_formatted_and_plain() {
+        let r = registry();
+        // Without a plugin that sets one, the tab list shows the name.
+        for ph in ["player_listname", "player_listname_plain"] {
+            assert_eq!(val(&r, ph, Some(1)).as_deref(), Some("Steve"), "{ph}");
+        }
+        r.snapshot()
+            .update_player(super::super::testing::uuid(1), |p| {
+                p.list_name = "[VIP] Steve".into();
+                p.list_name_formatted = "&6[VIP] &fSteve".into();
+            });
+        for (ph, want) in [
+            ("player_listname", "&6[VIP] &fSteve"),
+            ("player_list_name", "&6[VIP] &fSteve"),
+            ("player_ListName", "&6[VIP] &fSteve"),
+            ("player_listname_plain", "[VIP] Steve"),
+            ("player_list_name_plain", "[VIP] Steve"),
+            ("player_LISTNAME_PLAIN", "[VIP] Steve"),
+        ] {
+            assert_eq!(val(&r, ph, Some(1)).as_deref(), Some(want), "{ph}");
+        }
+        // The chat name is a different value.
+        assert_eq!(
+            val(&r, "player_displayname", Some(1)).as_deref(),
+            Some("Steve")
+        );
+        // No player, an offline player, a stray suffix: unresolved.
+        for (ph, who) in [
+            ("player_listname", None),
+            ("player_listname_plain", Some(99)),
+            ("player_listname_", Some(1)),
+            ("player_listname_x", Some(1)),
+            ("player_list_", Some(1)),
+        ] {
+            assert_eq!(val(&r, ph, who), None, "{ph}");
+        }
+        assert_eq!(val(&r, "player_listname", Some(2)).as_deref(), Some("Alex"));
+    }
+
+    #[test]
+    fn list_name_keeps_unicode_and_empty_is_not_a_name() {
+        let r = registry();
+        r.snapshot()
+            .update_player(super::super::testing::uuid(1), |p| {
+                p.list_name = "Überstève ✔".into();
+                p.list_name_formatted = "&aÜberstève ✔".into();
+            });
+        assert_eq!(
+            val(&r, "player_listname_plain", Some(1)).as_deref(),
+            Some("Überstève ✔")
+        );
+        assert_eq!(
+            val(&r, "player_listname", Some(1)).as_deref(),
+            Some("&aÜberstève ✔")
+        );
+    }
+
+    #[test]
+    fn handshake_host() {
+        let r = registry();
+        assert_eq!(val(&r, "player_handshake_host", Some(1)), None);
+        for host in [
+            "mc.example.org",
+            "mc.example.org:25565",
+            "mc.example.org.?_o=example.org%3A25565:25565",
+            "127.0.0.1",
+            "[::1]",
+        ] {
+            r.snapshot()
+                .update_player(super::super::testing::uuid(1), |p| {
+                    p.handshake_host = Some(host.into());
+                });
+            assert_eq!(
+                val(&r, "player_handshake_host", Some(1)).as_deref(),
+                Some(host)
+            );
+            assert_eq!(
+                val(&r, "player_HANDSHAKE_HOST", Some(1)).as_deref(),
+                Some(host)
+            );
+        }
+        // Empty is unknown, not an empty answer.
+        r.snapshot()
+            .update_player(super::super::testing::uuid(1), |p| {
+                p.handshake_host = Some(String::new());
+            });
+        assert_eq!(val(&r, "player_handshake_host", Some(1)), None);
+        // Other players, offline players and no player stay unresolved.
+        assert_eq!(val(&r, "player_handshake_host", Some(2)), None);
+        assert_eq!(val(&r, "player_handshake_host", Some(99)), None);
+        assert_eq!(val(&r, "player_handshake_host", None), None);
+        assert_eq!(val(&r, "player_handshake_host_", Some(1)), None);
+    }
+
+    #[test]
+    fn new_player_names_are_listed() {
+        let list = PlayerExpansion.placeholders();
+        for p in [
+            "%player_listname%",
+            "%player_listname_plain%",
+            "%player_handshake_host%",
+        ] {
+            assert!(list.iter().any(|x| x == p), "{p}");
+        }
     }
 
     #[test]

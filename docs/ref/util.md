@@ -2,7 +2,7 @@
 
 Pure text and number work on the parameters of the placeholder. None of them needs a player, an optional
 provider or the snapshot, so they never depend on `snapshot.refresh_ticks`; they are computed on every
-request. Code: `src/expansions/util/`. Author `Soulshale`, version `1.0.1` (the crate version), all persistent.
+request. Code: `src/expansions/util/`. Author `Soulshale`, version `1.0.2` (the crate version), all persistent.
 The index of all namespaces is [PLACEHOLDERS.md](../PLACEHOLDERS.md).
 
 This page lists 53 placeholders, exactly the entries `/papi info <expansion>` prints: `math` 3, `formatter` 20,

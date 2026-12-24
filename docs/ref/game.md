@@ -46,13 +46,16 @@ Rules for all four expansions:
 
 ## player
 
-The player the text is for. Author `soulshale`, version `1.0.1`, persistent. 76 placeholders.
+The player the text is for. Author `soulshale`, version `1.0.2`, persistent. 79 placeholders.
 
 | Placeholder | Needs | Age | Returns | Missing / unknown | Example |
 |---|---|---|---|---|---|
 | `%player_name%` | player | join | The player's name | Unresolved without an online player | `Steve` |
-| `%player_displayname%` (alias `%player_display_name%`) | player | snapshot | The chat name (Bukkit's display name) with `&` codes for its colours and decorations, read with `Player::display_name`. Without a plugin that sets a display name it is the player name. Needs Soulshale beta.37 or newer | Unresolved without an online player. If the read fails or is empty the previous value (first the name) stays | `&c[Admin] &fSteve` |
+| `%player_displayname%` (alias `%player_display_name%`) | player | snapshot | The chat name (Bukkit's display name) with `&` codes for its colours and decorations, read with `Player::display_name`. Without a plugin that sets a display name it is the player name. Needs Soulshale beta.38 or newer | Unresolved without an online player. If the read fails or is empty the previous value (first the name) stays | `&c[Admin] &fSteve` |
 | `%player_displayname_plain%` (alias `%player_display_name_plain%`) | player | snapshot | The same without codes | as `%player_displayname%` | `[Admin] Steve` |
+| `%player_listname%` (alias `%player_list_name%`) | player | snapshot | The name of the tab list with `&` codes for its colours and decorations, read with `Player::list_name`. Without a plugin that sets one it is the player name | Unresolved without an online player. If the read fails or is empty the previous value (first the name) stays | `&6[VIP] &fSteve` |
+| `%player_listname_plain%` (alias `%player_list_name_plain%`) | player | snapshot | The same without codes | as `%player_listname%` | `[VIP] Steve` |
+| `%player_handshake_host%` | player | join | The host the client typed, exactly as its handshake carried it (the SDK's `LoginEvent::handshake_host`): host and port (`mc.example.org:25565`, as the host reports them). Clients since 26.4 append what the player typed when it leads elsewhere (`mc.example.org.?_o=example.org%3A25565:25565`). Control characters, `&` and `§` are removed (the client chooses these bytes) and it is cut at 255 characters. Stored from the login event until the player leaves | Unresolved without an online player, when the client sent no host, and for a player who was already online when the plugin started (no login event was seen) | `127.0.0.1:25565` |
 | `%player_uuid%` | player | join | UUID, lower case, with hyphens | Unresolved without an online player | `00000000-0000-0000-0000-000000000001` |
 | `%player_online%` | - | live | The configured yes/no word: whether the player is in the snapshot. Works for an offline UUID | Unresolved only when no player is given at all; an offline player gives `no` | `yes` |
 | `%player_ping%` | player | snapshot | Latency in ms | Unresolved without an online player | `42` |
@@ -155,11 +158,11 @@ Statistics (`snapshot.statistics`):
 
 Not available (the SDK gives no cross-thread access or no getter): sleeping, armor, potion effects, biome, light
 level, bed and compass position, IP address, client brand, whitelist and ban state, `has_permission` (use the permissions plugin's namespace, see [PLACEHOLDERS.md](../PLACEHOLDERS.md)),
-`custom_name`, `list_name`.
+`custom_name`.
 
 ## server
 
-Needs no player. Author `soulshale`, version `1.0.1`, persistent. 25 placeholders.
+Needs no player. Author `soulshale`, version `1.0.2`, persistent. 36 placeholders.
 
 | Placeholder | Needs | Age | Returns | Missing / unknown | Example |
 |---|---|---|---|---|---|
@@ -170,6 +173,10 @@ Needs no player. Author `soulshale`, version `1.0.1`, persistent. 25 placeholder
 | `%server_tps_colored%` | - | snapshot | The TPS with a colour code: `&a` from 18, `&e` from 15, else `&c` | as `%server_tps%` | `&a19.88` |
 | `%server_mspt%` | - | snapshot | Average milliseconds per tick over the last 100 ticks (the host's `ServerStats.mspt`, so it already is the average) | as `%server_tps%` | `12.35` |
 | `%server_mspt_colored%` | - | snapshot | MSPT with a colour code: `&a` up to 40, `&e` up to 50, else `&c` | as `%server_tps%` | `&a12.35` |
+| `%server_tps_1m%`, `%server_tps_5m%` | - | snapshot | Ticks per second over the last minute (1200 ticks) or five minutes (6000 ticks, the longest window the host keeps), from the host's `tick_window`; never above the tick rate, `format.number_decimals` decimals | Unresolved before the first refresh, while fewer ticks ran than the window holds (the first minute, or five minutes, after the server started), when the host's read fails, and for a figure that is not a finite non-negative number | `19.95` |
+| `%server_tps_1m_colored%`, `%server_tps_5m_colored%` | - | snapshot | The same with the colour code of `%server_tps_colored%` (`&a` from 18, `&e` from 15, else `&c`) | as `%server_tps_1m%` | `&a19.95` |
+| `%server_mspt_mean%`, `%server_mspt_median%`, `%server_mspt_p95%`, `%server_mspt_min%`, `%server_mspt_max%` | - | snapshot | Milliseconds per tick over the last minute: the mean, the median, the 95th percentile, the shortest and the longest tick. Add `_1m` or `_5m` to choose the window: `%server_mspt_max_5m%` | as `%server_tps_1m%` | `3.21` |
+| `%server_mspt_<stat>_colored%`, `%server_mspt_<stat>_<1m\|5m>_colored%` | - | snapshot | Any of the five with the colour code of `%server_mspt_colored%` (`&a` up to 40, `&e` up to 50, else `&c`). `<stat>` is `mean`, `median`, `p95`, `min` or `max` | as `%server_tps_1m%` | `&a3.21` |
 | `%server_tick%` | - | snapshot | Tick counter | Unresolved before the first refresh | `123456` |
 | `%server_tick_rate%` | - | snapshot | Target ticks per second with decimals | as `%server_tps%` | `20.00` |
 | `%server_motd%` | - | snapshot | The server list text (`server::motd()`: what a plugin last set, else the configured one), flattened from its JSON component to text with `&` codes (`&6`, `&#rrggbb`, `&l`, ...). A literal `&` before a code letter is doubled; a literal `&#rrggbb` in the text cannot be told apart from a colour. Re-read at every refresh, so a changed MOTD shows within `snapshot.refresh_ticks` | Unresolved until the first refresh. An empty MOTD gives an empty text | `&6Soulshale &7Server` |
@@ -178,7 +185,7 @@ Needs no player. Author `soulshale`, version `1.0.1`, persistent. 25 placeholder
 | `%server_version%` (alias `%server_version_name%`) | - | snapshot | The game version name. `[server] version_name` wins when set, else the game version the server reports (`server::version()`), else the table of verified protocol numbers (`KNOWN_VERSIONS`) | `unknown` when nothing is known | `26.4.1` |
 | `%server_game_version%` | - | snapshot | The Minecraft version the server reports; unlike `%server_version%` the `version_name` override does not change it | Unresolved until the first refresh | `26.4.1` |
 | `%server_name%` (alias `%server_software%`) | - | snapshot | The server software | as `%server_game_version%` | `Soulshale` |
-| `%server_software_version%` | - | snapshot | The version of the server software | as `%server_game_version%` | `0.1.0-beta.37` |
+| `%server_software_version%` | - | snapshot | The version of the server software | as `%server_game_version%` | `0.1.0-beta.38` |
 | `%server_uptime%` | - | live | `1d 2h 3m 4s`, measured from when this plugin started | Always resolves | `1d 1h 1m 1s` |
 | `%server_uptime_seconds%` | - | live | The same in whole seconds | Always resolves | `90061` |
 | `%server_uptime_ms%` | - | live | The same in milliseconds | Always resolves | `90061000` |
@@ -187,16 +194,15 @@ Needs no player. Author `soulshale`, version `1.0.1`, persistent. 25 placeholder
 | `%server_time%` | - | live | Now, in `format.date_format` | Always resolves | `2026-12-22 18:00:00` |
 | `%server_time_<pattern>%` | - | live | Now with a pattern (at most 1024 bytes). `%server_time_HH:mm%` gives `18:00`. `%server_time_dd.MM.yyyy%` gives `22.12.2026` | Unresolved for a pattern over 256 bytes. Any other text is formatted as a pattern (letters without a token print themselves) | `18:00` |
 
-The new version, MOTD and display name placeholders need Soulshale beta.37 or newer. The colour thresholds are constants in `src/expansions/game/server.rs`. "Uptime" and "started" are the age of
+The new version, MOTD, display name, list name and handshake host placeholders need Soulshale beta.38 or newer. The window placeholders are read once per refresh (`snapshot.refresh_ticks`) with two `tick_window` calls (1200 and 6000 ticks), never while a placeholder resolves; the minute window of a server that started less than a minute ago is unresolved rather than a shorter average. `%server_tps%` and `%server_mspt%` keep their 100-tick figures. The colour thresholds are constants in `src/expansions/game/server.rs`. "Uptime" and "started" are the age of
 this plugin, not of the server process.
 
 Not available: `unique_joins`, `has_whitelist`, `ram_*` (no process memory
-API), `total_chunks`, `total_entities`, `total_living_entities`, `tps_1` / `tps_5` / `tps_15` (the SDK reports
-one current value, not averages), `countdown_<pattern>_<time>`.
+API), `total_chunks`, `total_entities`, `total_living_entities`, `tps_15` (the longest window the host keeps is five minutes, see `tps_5m`), `countdown_<pattern>_<time>`.
 
 ## world
 
-Author `soulshale`, version `1.0.1`, persistent. 31 placeholders. Most take a world as the last parameter.
+Author `soulshale`, version `1.0.2`, persistent. 31 placeholders. Most take a world as the last parameter.
 Without one they use the world of the player the text is for, so `%world_players%` equals `%world_players_$%`.
 `$` means the local (player's) world. Wrap a name that contains `_` in stars: `%world_time_*Welt_Nether*%`.
 The stars are optional when the name is the whole rest of the placeholder (`%world_name_Welt_Nether%` works).
@@ -254,7 +260,7 @@ permissions and economy plugins).
 ## time
 
 The current date and time. Needs no player, all rows are `live`, all always resolve (except for patterns, see
-the last rows). Author `soulshale`, version `1.0.1`, persistent. 16 placeholders. Uses
+the last rows). Author `soulshale`, version `1.0.2`, persistent. 16 placeholders. Uses
 `format.utc_offset_minutes`.
 
 | Placeholder | Returns | Example (at 2026-12-22 18:00:00, offset +00:00) |

@@ -22,8 +22,8 @@ entry point; the full tables (syntax, parameters, return value, missing behaviou
 
 | Namespace | Purpose | Count | Reference |
 |---|---|---|---|
-| `player` | The player the text is for: name, UUID, ping, game mode, world, position, facing, op state, display name, locale, join and session times, health, food, XP, air, held item, statistics, play time | 76 | [ref/game.md#player](ref/game.md#player) |
-| `server` | Players online, slots, TPS, MSPT, tick counter, MOTD, game version, software, uptime, server time | 25 | [ref/game.md#server](ref/game.md#server) |
+| `player` | The player the text is for: name, UUID, ping, game mode, world, position, facing, op state, display name, tab list name, handshake host, locale, join and session times, health, food, XP, air, held item, statistics, play time | 79 | [ref/game.md#player](ref/game.md#player) |
+| `server` | Players online, slots, TPS, MSPT, TPS and MSPT windows, tick counter, MOTD, game version, software, uptime, server time | 36 | [ref/game.md#server](ref/game.md#server) |
 | `world` | World list; per-world time, weather, environment, day or night, player count | 31 | [ref/game.md#world](ref/game.md#world) |
 | `time` | Current date and time parts, Unix time, custom date patterns | 16 | [ref/game.md#time](ref/game.md#time) |
 | `math` | Expressions with operators, functions, precision and rounding modes | 3 | [ref/util.md#math](ref/util.md#math) |
@@ -40,7 +40,7 @@ entry point; the full tables (syntax, parameters, return value, missing behaviou
 | `economy` | Balance, currency and account from an economy provider (optional) | 14 | [ref/services.md#economy-contract-economy](ref/services.md#economy-contract-economy) |
 | `service` | Diagnostics: which plugin provides which contract | 17 | [ref/services.md#service-diagnostics](ref/services.md#service-diagnostics) |
 
-In total 260 listed placeholders plus whatever you define in `custom`. The `/papi info` command prints at most
+In total 274 listed placeholders plus whatever you define in `custom`. The `/papi info` command prints at most
 50 lines per namespace (so `player` shows 50 and "... and 3 more"); the reference pages list all of them.
 
 Which namespaces need what:
