@@ -149,6 +149,7 @@ pub(crate) mod testing {
             tick_rate: 20.0,
             window_1m: None,
             window_5m: None,
+            resources: Default::default(),
             motd: None,
             motd_plain: None,
             protocol: None,

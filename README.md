@@ -7,9 +7,9 @@ config, a `/papi` command tree and a text API.
 
 It is optional everywhere: no plugin needs it, and it needs no other plugin.
 
-**Version 1.0.2**, built against Soulshale `0.1.0-beta.38` for Minecraft `26.4.1`. The plugin
-needs plugin API `1.0` and Soulshale beta.38 or newer (the version, MOTD, name, handshake host and tick window
-placeholders read what beta.38 added to the plugin API). Tested live on beta.38.
+**Version 1.0.3**, built against Soulshale `0.1.0-beta.40` for Minecraft `26.4.1`. The plugin
+needs plugin API `1.0` and Soulshale beta.39 or newer (the version, MOTD, name, handshake host and tick window
+placeholders read what beta.38 added to the plugin API, the memory and CPU placeholders what beta.39 added). Tested live on beta.40.
 
 The plugin list entry (name, description, category) is in `soulshale-plugin.toml`; its icon is `assets/icon.png`.
 
@@ -209,12 +209,12 @@ Output and safety:
 
 ## Expansions
 
-17 built-in expansions with 274 listed placeholders (plus your own `custom` entries). The index of all namespaces, including `perms` of `soulshale-perms`, is [docs/PLACEHOLDERS.md](docs/PLACEHOLDERS.md); the full placeholder tables are in the reference pages.
+17 built-in expansions with 282 listed placeholders (plus your own `custom` entries). The index of all namespaces, including `perms` of `soulshale-perms`, is [docs/PLACEHOLDERS.md](docs/PLACEHOLDERS.md); the full placeholder tables are in the reference pages.
 
 | Group | Expansion | Placeholders | What it answers | Reference |
 |---|---|---|---|---|
 | game | `player` | 79 | Name, display and tab list name, UUID, handshake host, ping, game mode, world, coordinates, facing, op state, locale, join and session times, health, food, XP, air, held item, statistics, play time | [game](docs/ref/game.md) |
-| game | `server` | 36 | Players online, slots, TPS and MSPT (also over the last minute and five minutes), tick counter, MOTD, game version, software, uptime, server time | [game](docs/ref/game.md) |
+| game | `server` | 44 | Players online, slots, TPS and MSPT (also over the last minute and five minutes), memory and CPU use, tick counter, MOTD, game version, software, uptime, server time | [game](docs/ref/game.md) |
 | game | `world` | 31 | World list and per-world time, weather, environment, day or night, player count | [game](docs/ref/game.md) |
 | game | `time` | 16 | Current date and time parts, Unix time, custom date patterns | [game](docs/ref/game.md) |
 | util | `math` | 3 | Expressions with operators, functions, precision and rounding modes | [util](docs/ref/util.md) |
@@ -508,7 +508,7 @@ caught: it answers nothing, and the first time is logged.
 [docs/ref/game.md](docs/ref/game.md), section "Not available" of each expansion): health, food,
 XP and level, air, flying, sneaking and sprinting, armor and held items, potion effects, biome,
 light level, IP address, bans and whitelist, play time and statistics, `has_permission`, the
-memory and CPU use, entity and chunk counts, and TPS averages longer than five minutes (`%server_tps_1m%` and `%server_tps_5m%` exist; `%server_mspt%` is the average over the last 100 ticks). Use the
+entity and chunk counts, and TPS averages longer than five minutes (`%server_tps_1m%` and `%server_tps_5m%` exist; `%server_mspt%` is the average over the last 100 ticks). Use the
 permissions plugin's own namespace for permission checks.
 
 ## Limitations
@@ -521,11 +521,11 @@ permissions plugin's own namespace for permission checks.
 - Values are up to `snapshot.refresh_ticks` old (health, food, XP, held item and statistics: up to
   `snapshot.player_refresh_ticks`).
 - `%server_motd%`, `%server_version%`, `%server_name%`, `%server_software_version%` and
-  `%player_displayname%`, `%player_listname%`, `%player_handshake_host%` and the tick window placeholders need Soulshale beta.38 or newer. On an older server (checked on beta.36)
+  `%player_displayname%`, `%player_listname%`, `%player_handshake_host%` and the tick window placeholders need Soulshale beta.38 or newer, and the memory and CPU placeholders beta.39 or newer. On an older server (checked on beta.36)
   the plugin does not load at all: the server logs `its load failed`, because the plugin API it is
   built against is missing there. There is no partial mode.
 - MOTD and display names are flattened from JSON text components: colours, bold, italic, underline, strikethrough and obfuscation become `&` codes; translated, scoreboard, selector and NBT parts contribute nothing; text is cut at 4096 characters.
-- Not offered: memory and CPU use. They are not part of the beta.38 plugin API as this plugin uses it. The tick windows are limited to the last five minutes (6000 ticks) and show nothing until that many ticks ran.
+- Memory and CPU use (`%server_memory_*%`, `%server_cpu_*%`) come from the host (`server::resources()`) and are unresolved when the platform does not report a figure, when there is no limit (`%server_memory_limit%`, `%server_memory_percent%`) and until the first readings exist. The tick windows are limited to the last five minutes (6000 ticks) and show nothing until that many ticks ran.
 - No `%permission_has_<node>%`: the check needs a player handle and
   documents no thread rule.
 - The host has no wildcard expansion; see the permission nodes above.

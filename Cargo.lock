@@ -108,17 +108,17 @@ dependencies = [
 
 [[package]]
 name = "soulshale-abi"
-version = "0.1.0-beta.38"
-source = "git+https://github.com/hthoene/soulshale?tag=v0.1.0-beta.38%2Bmc26.4.1#beb3244aa52dd3327652e36f01e496785382f870"
+version = "0.1.0-beta.40"
+source = "git+https://github.com/hthoene/soulshale?tag=v0.1.0-beta.40%2Bmc26.4.1#57dfab0f7f3043400c8379393dd2ed1be3e6f05a"
 
 [[package]]
 name = "soulshale-keys"
 version = "1.0.0"
-source = "git+https://github.com/hthoene/soulshale?tag=v0.1.0-beta.38%2Bmc26.4.1#beb3244aa52dd3327652e36f01e496785382f870"
+source = "git+https://github.com/hthoene/soulshale?tag=v0.1.0-beta.40%2Bmc26.4.1#57dfab0f7f3043400c8379393dd2ed1be3e6f05a"
 
 [[package]]
 name = "soulshale-placeholders"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -128,8 +128,8 @@ dependencies = [
 
 [[package]]
 name = "soulshale-plugin"
-version = "1.0.1"
-source = "git+https://github.com/hthoene/soulshale?tag=v0.1.0-beta.38%2Bmc26.4.1#beb3244aa52dd3327652e36f01e496785382f870"
+version = "2.1.0"
+source = "git+https://github.com/hthoene/soulshale?tag=v0.1.0-beta.40%2Bmc26.4.1#57dfab0f7f3043400c8379393dd2ed1be3e6f05a"
 dependencies = [
  "soulshale-abi",
  "soulshale-keys",

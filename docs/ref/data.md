@@ -2,7 +2,7 @@
 
 All four work without any other plugin. They read the snapshot of online players and ask other namespaces
 through the registry, so anything that resolves (`player`, `server`, `perms`, `groups`, ...) can be
-used inside them. Code: `src/expansions/data/`. Author `Soulshale`, version `1.0.2` (the crate version). The
+used inside them. Code: `src/expansions/data/`. Author `Soulshale`, version `1.0.3` (the crate version). The
 index of all namespaces is [PLACEHOLDERS.md](../PLACEHOLDERS.md).
 
 Placeholders listed by `/papi info`: `custom` depends on your config (0 with the default config),

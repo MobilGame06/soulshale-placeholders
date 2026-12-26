@@ -301,6 +301,31 @@ pub fn parse_bool(text: &str) -> Option<bool> {
     }
 }
 
+/// A byte count in binary units (`B`, `KiB`, `MiB`, `GiB`, `TiB`, `PiB`, `EiB`) with `decimals`
+/// fractional digits (none for plain bytes). A value that rounds up to 1024 moves to the next
+/// unit, so `1023.999 KiB` is never shown as `1024.00 KiB`.
+pub fn bytes(value: u64, decimals: usize) -> String {
+    const UNITS: [&str; 7] = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];
+    if value < 1024 {
+        return format!("{value} B");
+    }
+    let decimals = decimals.min(15);
+    let mut scaled = value as f64;
+    let mut unit = 0;
+    while scaled >= 1024.0 && unit < UNITS.len() - 1 {
+        scaled /= 1024.0;
+        unit += 1;
+    }
+    let mut text = number(scaled, decimals, false);
+    // `1023.999` rounds to `1024.00`: show it in the next unit instead.
+    if unit < UNITS.len() - 1 && text.parse::<f64>().is_ok_and(|v| v >= 1024.0) {
+        scaled /= 1024.0;
+        unit += 1;
+        text = number(scaled, decimals, false);
+    }
+    format!("{text} {}", UNITS[unit])
+}
+
 /// The configured word for a boolean.
 pub fn boolean<'a>(value: bool, true_text: &'a str, false_text: &'a str) -> &'a str {
     if value { true_text } else { false_text }
@@ -309,6 +334,29 @@ pub fn boolean<'a>(value: bool, true_text: &'a str, false_text: &'a str) -> &'a 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bytes_use_binary_units() {
+        assert_eq!(bytes(0, 2), "0 B");
+        assert_eq!(bytes(1023, 2), "1023 B");
+        assert_eq!(bytes(1024, 2), "1.00 KiB");
+        assert_eq!(bytes(1536, 1), "1.5 KiB");
+        assert_eq!(bytes(1 << 20, 2), "1.00 MiB");
+        assert_eq!(bytes(3 << 29, 2), "1.50 GiB");
+        assert_eq!(bytes(1 << 40, 0), "1 TiB");
+        assert_eq!(bytes(1 << 50, 2), "1.00 PiB");
+        assert_eq!(bytes(u64::MAX, 2), "16.00 EiB");
+    }
+
+    #[test]
+    fn bytes_never_round_up_to_1024() {
+        // 1023.999 KiB would print as 1024.00 KiB.
+        assert_eq!(bytes(1024 * 1024 - 1, 2), "1.00 MiB");
+        assert_eq!(bytes(1024 * 1024 - 1, 3), "1023.999 KiB");
+        assert_eq!(bytes(1024 * 1024 * 1024 - 1, 2), "1.00 GiB");
+        // The largest unit has nowhere to go and stays as it is.
+        assert_eq!(bytes(u64::MAX, 0), "16 EiB");
+    }
 
     #[test]
     fn colorize_converts_codes() {

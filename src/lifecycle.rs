@@ -19,8 +19,8 @@ use crate::engine::Registry;
 use crate::engine::expansion::now_ms;
 use crate::settings::normalize_statistic;
 use crate::snapshot::{
-    LiveData, PlayerData, ServerData, Snapshot, TICK_WINDOW_1M, TICK_WINDOW_5M, TickWindow,
-    VersionData, Weather, WorldData, dimension_of_environment,
+    LiveData, PlayerData, ResourceData, ServerData, Snapshot, TICK_WINDOW_1M, TICK_WINDOW_5M,
+    TickWindow, VersionData, Weather, WorldData, dimension_of_environment,
 };
 use crate::state::{Placeholders, lock};
 
@@ -205,6 +205,18 @@ pub fn tick_window_from(
     .iter()
     .all(|v| v.is_finite() && *v >= 0.0)
     .then_some(window)
+}
+
+/// The server's memory and CPU use; every field is `None` when the read fails.
+fn read_resources() -> ResourceData {
+    soulshale_plugin::server::resources()
+        .map(|r| ResourceData {
+            memory_used: r.memory_used,
+            memory_limit: r.memory_limit,
+            cpu_used: r.cpu_used,
+            cpu_cores: r.cpu_cores,
+        })
+        .unwrap_or_default()
 }
 
 /// Reads the window of the last `ticks` ticks from the server; `None` on an error or while
@@ -481,6 +493,7 @@ impl Refresher {
                 tick_rate: stats.tick_rate,
                 window_1m: read_tick_window(TICK_WINDOW_1M),
                 window_5m: read_tick_window(TICK_WINDOW_5M),
+                resources: read_resources(),
                 motd,
                 motd_plain,
                 protocol: self.protocol.get().copied(),

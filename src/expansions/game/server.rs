@@ -1,4 +1,4 @@
-//! The `server` expansion: online count, TPS, MSPT, version, MOTD, uptime and per-world counts.
+//! The `server` expansion: online count, TPS, MSPT, memory and CPU use, version, MOTD, uptime and per-world counts.
 
 use crate::engine::{Context, Expansion, format};
 use crate::snapshot::{ServerData, TickWindow};
@@ -36,6 +36,14 @@ const KEYS: &[&str] = &[
     "mspt_<stat>_colored",
     "tick",
     "tick_rate",
+    "memory_used",
+    "memory_used_formatted",
+    "memory_limit",
+    "memory_limit_formatted",
+    "memory_percent",
+    "cpu_used",
+    "cpu_max",
+    "cpu_percent",
     "motd",
     "motd_plain",
     "protocol",
@@ -68,7 +76,7 @@ impl Expansion for ServerExpansion {
         VERSION
     }
     fn description(&self) -> &str {
-        "Server numbers: online players, TPS, MSPT, ticks, MOTD, game version, software, protocol, uptime and the date."
+        "Server numbers: online players, TPS, MSPT, memory and CPU use, ticks, MOTD, game version, software, protocol, uptime and the date."
     }
     fn placeholders(&self) -> Vec<String> {
         listing("server", KEYS)
@@ -115,6 +123,26 @@ impl Expansion for ServerExpansion {
             }
             "tick" => measured.then(|| s.tick.to_string())?,
             "tick_rate" => format::number(finite_measured(s.tick_rate, measured)?, decimals, false),
+            "memory_used" => s.resources.memory_used?.to_string(),
+            "memory_used_formatted" => format::bytes(s.resources.memory_used?, decimals),
+            "memory_limit" => s.resources.memory_limit.filter(|l| *l > 0)?.to_string(),
+            "memory_limit_formatted" => {
+                format::bytes(s.resources.memory_limit.filter(|l| *l > 0)?, decimals)
+            }
+            "memory_percent" => {
+                let r = &s.resources;
+                format::number(
+                    percent(r.memory_used? as f64, r.memory_limit? as f64)?,
+                    decimals,
+                    false,
+                )
+            }
+            "cpu_used" => format::number(cores(s.resources.cpu_used)?, decimals, false),
+            "cpu_max" => format::number(positive(s.resources.cpu_cores)?, decimals, false),
+            "cpu_percent" => {
+                let r = &s.resources;
+                format::number(percent(cores(r.cpu_used)?, r.cpu_cores?)?, decimals, false)
+            }
             "motd" => s.motd.clone()?,
             "motd_plain" => s.motd_plain.clone()?,
             "protocol" => s
@@ -262,6 +290,23 @@ fn finite_measured(value: f64, measured: bool) -> Option<f64> {
     (measured && value.is_finite() && value >= 0.0).then_some(value)
 }
 
+/// A core count that is finite and not negative.
+fn cores(value: Option<f64>) -> Option<f64> {
+    value.filter(|v| v.is_finite() && *v >= 0.0)
+}
+
+/// A figure that is finite and above zero.
+fn positive(value: Option<f64>) -> Option<f64> {
+    value.filter(|v| v.is_finite() && *v > 0.0)
+}
+
+/// `used` as a percentage of `limit`; `None` for a limit that is zero, negative or not finite.
+fn percent(used: f64, limit: f64) -> Option<f64> {
+    let limit = positive(Some(limit))?;
+    let used = cores(Some(used))?;
+    Some(used / limit * 100.0)
+}
+
 /// A TPS is never shown above the tick rate (a catch-up burst can report more).
 fn clamp_tps(tps: f64, tick_rate: f64, measured: bool) -> Option<f64> {
     let tps = finite_measured(tps, measured)?;
@@ -306,6 +351,159 @@ mod tests {
         change(&mut s);
         r.snapshot().set_server(s);
         r
+    }
+
+    fn with_resources(
+        used: Option<u64>,
+        limit: Option<u64>,
+        cpu: Option<f64>,
+        cores: Option<f64>,
+    ) -> crate::engine::Registry {
+        with_server(|s| {
+            s.resources = crate::snapshot::ResourceData {
+                memory_used: used,
+                memory_limit: limit,
+                cpu_used: cpu,
+                cpu_cores: cores,
+            }
+        })
+    }
+
+    const MISSING: [&str; 8] = [
+        "server_memory_used",
+        "server_memory_used_formatted",
+        "server_memory_limit",
+        "server_memory_limit_formatted",
+        "server_memory_percent",
+        "server_cpu_used",
+        "server_cpu_max",
+        "server_cpu_percent",
+    ];
+
+    #[test]
+    fn resources_are_unresolved_without_a_reading() {
+        let r = registry();
+        for ph in MISSING {
+            assert_eq!(val(&r, ph, None), None, "{ph}");
+        }
+    }
+
+    #[test]
+    fn memory_and_cpu_values() {
+        let r = with_resources(Some(3 << 29), Some(4 << 30), Some(1.5), Some(4.0));
+        for (ph, want) in [
+            ("server_memory_used", "1610612736"),
+            ("server_memory_used_formatted", "1.50 GiB"),
+            ("server_memory_limit", "4294967296"),
+            ("server_memory_limit_formatted", "4.00 GiB"),
+            ("server_memory_percent", "37.50"),
+            ("server_cpu_used", "1.50"),
+            ("server_cpu_max", "4.00"),
+            ("server_cpu_percent", "37.50"),
+            ("SERVER_Memory_Used_Formatted", "1.50 GiB"),
+        ] {
+            assert_eq!(val(&r, ph, None).as_deref(), Some(want), "{ph}");
+        }
+    }
+
+    #[test]
+    fn no_memory_limit_keeps_the_usage_and_drops_the_rest() {
+        for limit in [None, Some(0)] {
+            let r = with_resources(Some(1 << 20), limit, Some(0.0), Some(2.0));
+            assert_eq!(
+                val(&r, "server_memory_used", None).as_deref(),
+                Some("1048576")
+            );
+            assert_eq!(
+                val(&r, "server_memory_used_formatted", None).as_deref(),
+                Some("1.00 MiB")
+            );
+            for ph in [
+                "server_memory_limit",
+                "server_memory_limit_formatted",
+                "server_memory_percent",
+            ] {
+                assert_eq!(val(&r, ph, None), None, "{ph} {limit:?}");
+            }
+            assert_eq!(val(&r, "server_cpu_used", None).as_deref(), Some("0.00"));
+            assert_eq!(val(&r, "server_cpu_percent", None).as_deref(), Some("0.00"));
+        }
+    }
+
+    #[test]
+    fn cpu_edge_cases() {
+        // No core limit: usage alone still resolves, the maximum and the percent do not.
+        let r = with_resources(None, None, Some(0.75), None);
+        assert_eq!(val(&r, "server_cpu_used", None).as_deref(), Some("0.75"));
+        assert_eq!(val(&r, "server_cpu_max", None), None);
+        assert_eq!(val(&r, "server_cpu_percent", None), None);
+        // A fractional quota and a reading above the quota (not clamped).
+        let r = with_resources(None, None, Some(1.0), Some(0.5));
+        assert_eq!(val(&r, "server_cpu_max", None).as_deref(), Some("0.50"));
+        assert_eq!(
+            val(&r, "server_cpu_percent", None).as_deref(),
+            Some("200.00")
+        );
+        // Zero, negative and non-finite figures are treated as unknown.
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            let r = with_resources(None, None, Some(1.0), Some(bad));
+            assert_eq!(val(&r, "server_cpu_max", None), None, "{bad}");
+            assert_eq!(val(&r, "server_cpu_percent", None), None, "{bad}");
+        }
+        for bad in [-0.5, f64::NAN, f64::INFINITY] {
+            let r = with_resources(None, None, Some(bad), Some(2.0));
+            assert_eq!(val(&r, "server_cpu_used", None), None, "{bad}");
+            assert_eq!(val(&r, "server_cpu_percent", None), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn huge_and_rounded_memory_values() {
+        let r = with_resources(Some(u64::MAX), Some(u64::MAX), None, None);
+        assert_eq!(
+            val(&r, "server_memory_used", None).as_deref(),
+            Some("18446744073709551615")
+        );
+        assert_eq!(
+            val(&r, "server_memory_used_formatted", None).as_deref(),
+            Some("16.00 EiB")
+        );
+        assert_eq!(
+            val(&r, "server_memory_percent", None).as_deref(),
+            Some("100.00")
+        );
+        // Rounding moves to the next unit instead of printing 1024.00 MiB.
+        let r = with_resources(Some((1 << 30) - 1), Some(1 << 30), None, None);
+        assert_eq!(
+            val(&r, "server_memory_used_formatted", None).as_deref(),
+            Some("1.00 GiB")
+        );
+        assert_eq!(
+            val(&r, "server_memory_percent", None).as_deref(),
+            Some("100.00")
+        );
+        let r = with_resources(Some(1023), Some(3), None, None);
+        assert_eq!(
+            val(&r, "server_memory_used_formatted", None).as_deref(),
+            Some("1023 B")
+        );
+        assert_eq!(
+            val(&r, "server_memory_percent", None).as_deref(),
+            Some("34100.00")
+        );
+    }
+
+    #[test]
+    fn resource_keys_do_not_take_parameters() {
+        let r = with_resources(Some(1), Some(2), Some(1.0), Some(2.0));
+        for ph in [
+            "server_memory",
+            "server_memory_used_x",
+            "server_cpu_",
+            "server_cpu_used_1m",
+        ] {
+            assert_eq!(val(&r, ph, None), None, "{ph}");
+        }
     }
 
     #[test]

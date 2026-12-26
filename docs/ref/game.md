@@ -46,7 +46,7 @@ Rules for all four expansions:
 
 ## player
 
-The player the text is for. Author `soulshale`, version `1.0.2`, persistent. 79 placeholders.
+The player the text is for. Author `soulshale`, version `1.0.3`, persistent. 79 placeholders.
 
 | Placeholder | Needs | Age | Returns | Missing / unknown | Example |
 |---|---|---|---|---|---|
@@ -162,7 +162,7 @@ level, bed and compass position, IP address, client brand, whitelist and ban sta
 
 ## server
 
-Needs no player. Author `soulshale`, version `1.0.2`, persistent. 36 placeholders.
+Needs no player. Author `soulshale`, version `1.0.3`, persistent. 44 placeholders.
 
 | Placeholder | Needs | Age | Returns | Missing / unknown | Example |
 |---|---|---|---|---|---|
@@ -179,6 +179,14 @@ Needs no player. Author `soulshale`, version `1.0.2`, persistent. 36 placeholder
 | `%server_mspt_<stat>_colored%`, `%server_mspt_<stat>_<1m\|5m>_colored%` | - | snapshot | Any of the five with the colour code of `%server_mspt_colored%` (`&a` up to 40, `&e` up to 50, else `&c`). `<stat>` is `mean`, `median`, `p95`, `min` or `max` | as `%server_tps_1m%` | `&a3.21` |
 | `%server_tick%` | - | snapshot | Tick counter | Unresolved before the first refresh | `123456` |
 | `%server_tick_rate%` | - | snapshot | Target ticks per second with decimals | as `%server_tps%` | `20.00` |
+| `%server_memory_used%` | - | snapshot | Memory the server process uses (resident set, the working set on Windows), in bytes, from the host's `server::resources()` | Unresolved when the platform does not report it and until the first reading exists (a moment after start) | `1610612736` |
+| `%server_memory_used_formatted%` | - | snapshot | The same in binary units (`B`, `KiB`, `MiB`, `GiB`, `TiB`, `PiB`, `EiB`) with `format.number_decimals` decimals (none for plain bytes). A value that would round up to 1024 moves to the next unit | as `%server_memory_used%` | `1.50 GiB` |
+| `%server_memory_limit%` | - | snapshot | The memory limit of the container, service or job the server runs in, in bytes | Unresolved without a limit (the host reports none or 0), when the platform does not report it and until the first reading exists | `4294967296` |
+| `%server_memory_limit_formatted%` | - | snapshot | The same in binary units, as `%server_memory_used_formatted%` | as `%server_memory_limit%` | `4.00 GiB` |
+| `%server_memory_percent%` | - | snapshot | Memory used as a percentage of the limit, `format.number_decimals` decimals, not capped at 100 | Unresolved when the usage or the limit is missing, or the limit is 0 | `37.50` |
+| `%server_cpu_used%` | - | snapshot | Cores the server process uses, on average over the last few seconds (`1.50`: one and a half cores busy), `format.number_decimals` decimals | Unresolved when the platform does not report it, for a value that is not a finite non-negative number and until the first reading exists (a second after start) | `1.50` |
+| `%server_cpu_max%` | - | snapshot | Cores the server may use: its CPU quota (may be a fraction), else the CPUs it may run on | Unresolved when unknown or not above 0 | `4.00` |
+| `%server_cpu_percent%` | - | snapshot | CPU use as a percentage of the cores it may use (not capped at 100) | Unresolved when either figure is missing | `37.50` |
 | `%server_motd%` | - | snapshot | The server list text (`server::motd()`: what a plugin last set, else the configured one), flattened from its JSON component to text with `&` codes (`&6`, `&#rrggbb`, `&l`, ...). A literal `&` before a code letter is doubled; a literal `&#rrggbb` in the text cannot be told apart from a colour. Re-read at every refresh, so a changed MOTD shows within `snapshot.refresh_ticks` | Unresolved until the first refresh. An empty MOTD gives an empty text | `&6Soulshale &7Server` |
 | `%server_motd_plain%` | - | snapshot | The same without codes | as `%server_motd%` | `Soulshale Server` |
 | `%server_protocol%` | - | snapshot | The server's protocol number (`server::version()`, else `network::protocol_version`) | Unresolved until it could be read | `779` |
@@ -194,15 +202,14 @@ Needs no player. Author `soulshale`, version `1.0.2`, persistent. 36 placeholder
 | `%server_time%` | - | live | Now, in `format.date_format` | Always resolves | `2026-12-22 18:00:00` |
 | `%server_time_<pattern>%` | - | live | Now with a pattern (at most 1024 bytes). `%server_time_HH:mm%` gives `18:00`. `%server_time_dd.MM.yyyy%` gives `22.12.2026` | Unresolved for a pattern over 256 bytes. Any other text is formatted as a pattern (letters without a token print themselves) | `18:00` |
 
-The new version, MOTD, display name, list name and handshake host placeholders need Soulshale beta.38 or newer. The window placeholders are read once per refresh (`snapshot.refresh_ticks`) with two `tick_window` calls (1200 and 6000 ticks), never while a placeholder resolves; the minute window of a server that started less than a minute ago is unresolved rather than a shorter average. `%server_tps%` and `%server_mspt%` keep their 100-tick figures. The colour thresholds are constants in `src/expansions/game/server.rs`. "Uptime" and "started" are the age of
+The memory and CPU placeholders are read once per refresh (`snapshot.refresh_ticks`) with one `server::resources()` call, never while a placeholder resolves, and need Soulshale beta.39 or newer. Every reading may be missing: a missing one leaves the placeholder as written, like every other unresolved placeholder (there is no `N/A` option; use `%changeoutput_...%` or the `--null` flag of `/papi parse` for a fallback). The average and maximum MSPT already exist as `%server_mspt%` (last 100 ticks) and `%server_mspt_mean%` / `%server_mspt_max%` (with `_1m` or `_5m`). The new version, MOTD, display name, list name and handshake host placeholders need Soulshale beta.38 or newer. The window placeholders are read once per refresh (`snapshot.refresh_ticks`) with two `tick_window` calls (1200 and 6000 ticks), never while a placeholder resolves; the minute window of a server that started less than a minute ago is unresolved rather than a shorter average. `%server_tps%` and `%server_mspt%` keep their 100-tick figures. The colour thresholds are constants in `src/expansions/game/server.rs`. "Uptime" and "started" are the age of
 this plugin, not of the server process.
 
-Not available: `unique_joins`, `has_whitelist`, `ram_*` (no process memory
-API), `total_chunks`, `total_entities`, `total_living_entities`, `tps_15` (the longest window the host keeps is five minutes, see `tps_5m`), `countdown_<pattern>_<time>`.
+Not available: `unique_joins`, `has_whitelist`, `ram_*` (use the `memory_*` placeholders above), `total_chunks`, `total_entities`, `total_living_entities`, `tps_15` (the longest window the host keeps is five minutes, see `tps_5m`), `countdown_<pattern>_<time>`.
 
 ## world
 
-Author `soulshale`, version `1.0.2`, persistent. 31 placeholders. Most take a world as the last parameter.
+Author `soulshale`, version `1.0.3`, persistent. 31 placeholders. Most take a world as the last parameter.
 Without one they use the world of the player the text is for, so `%world_players%` equals `%world_players_$%`.
 `$` means the local (player's) world. Wrap a name that contains `_` in stars: `%world_time_*Welt_Nether*%`.
 The stars are optional when the name is the whole rest of the placeholder (`%world_name_Welt_Nether%` works).
@@ -260,7 +267,7 @@ permissions and economy plugins).
 ## time
 
 The current date and time. Needs no player, all rows are `live`, all always resolve (except for patterns, see
-the last rows). Author `soulshale`, version `1.0.2`, persistent. 16 placeholders. Uses
+the last rows). Author `soulshale`, version `1.0.3`, persistent. 16 placeholders. Uses
 `format.utc_offset_minutes`.
 
 | Placeholder | Returns | Example (at 2026-12-22 18:00:00, offset +00:00) |

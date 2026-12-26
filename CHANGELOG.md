@@ -4,7 +4,15 @@ All notable changes to this project are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [1.0.2] - unreleased
+## [1.0.3] - unreleased
+
+Needs Soulshale beta.39 or newer; built against beta.40 (SDK tag `v0.1.0-beta.40+mc26.4.1`).
+
+### Added
+
+- Memory and CPU use of the server process from the host's `server::resources()` (read once per snapshot refresh): `%server_memory_used%`, `%server_memory_limit%` (bytes), `%server_memory_used_formatted%`, `%server_memory_limit_formatted%` (binary units, for example `1.50 GiB`), `%server_memory_percent%`, `%server_cpu_used%`, `%server_cpu_max%` (cores) and `%server_cpu_percent%`. A reading the platform does not report, a missing or zero memory limit and a zero core count leave the placeholder unresolved. The average and maximum MSPT already exist as `%server_mspt%` and `%server_mspt_mean%` / `%server_mspt_max%`.
+
+## [1.0.2] - 2026-12-24
 
 Needs Soulshale beta.38 or newer; built against beta.38 (SDK tag `v0.1.0-beta.38+mc26.4.1`).
 

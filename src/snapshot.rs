@@ -269,6 +269,20 @@ pub struct TickWindow {
     pub max: f64,
 }
 
+/// The memory and CPU use of the server process (`server::resources()`), read at a refresh.
+/// Every field is `None` when the platform does not report it or there is no reading yet.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ResourceData {
+    /// Resident memory in bytes.
+    pub memory_used: Option<u64>,
+    /// The memory limit of the container, service or job in bytes; `None` without a limit.
+    pub memory_limit: Option<u64>,
+    /// Cores in use, on average over the last few seconds.
+    pub cpu_used: Option<f64>,
+    /// The cores the server may use (its quota, may be a fraction, else the machine's CPUs).
+    pub cpu_cores: Option<f64>,
+}
+
 /// What the snapshot knows about the server.
 #[derive(Clone, Debug, Default)]
 pub struct ServerData {
@@ -283,6 +297,8 @@ pub struct ServerData {
     pub window_1m: Option<TickWindow>,
     /// The last five minutes of ticks, by the same rule.
     pub window_5m: Option<TickWindow>,
+    /// Memory and CPU use of the server process.
+    pub resources: ResourceData,
     /// The server list text with `&` codes (`server::motd()`, flattened); `None` until read.
     pub motd: Option<String>,
     /// The same without codes.
