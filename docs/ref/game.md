@@ -46,7 +46,7 @@ Rules for all four expansions:
 
 ## player
 
-The player the text is for. Author `soulshale`, version `1.0.2`, persistent. 79 placeholders.
+The player the text is for. Author `soulshale`, version `1.0.3`, persistent. 79 placeholders.
 
 | Placeholder | Needs | Age | Returns | Missing / unknown | Example |
 |---|---|---|---|---|---|
@@ -162,7 +162,7 @@ level, bed and compass position, IP address, client brand, whitelist and ban sta
 
 ## server
 
-Needs no player. Author `soulshale`, version `1.0.2`, persistent. 44 placeholders.
+Needs no player. Author `soulshale`, version `1.0.3`, persistent. 44 placeholders.
 
 | Placeholder | Needs | Age | Returns | Missing / unknown | Example |
 |---|---|---|---|---|---|
@@ -209,7 +209,7 @@ Not available: `unique_joins`, `has_whitelist`, `ram_*` (use the `memory_*` plac
 
 ## world
 
-Author `soulshale`, version `1.0.2`, persistent. 31 placeholders. Most take a world as the last parameter.
+Author `soulshale`, version `1.0.3`, persistent. 31 placeholders. Most take a world as the last parameter.
 Without one they use the world of the player the text is for, so `%world_players%` equals `%world_players_$%`.
 `$` means the local (player's) world. Wrap a name that contains `_` in stars: `%world_time_*Welt_Nether*%`.
 The stars are optional when the name is the whole rest of the placeholder (`%world_name_Welt_Nether%` works).
@@ -267,7 +267,7 @@ permissions and economy plugins).
 ## time
 
 The current date and time. Needs no player, all rows are `live`, all always resolve (except for patterns, see
-the last rows). Author `soulshale`, version `1.0.2`, persistent. 16 placeholders. Uses
+the last rows). Author `soulshale`, version `1.0.3`, persistent. 16 placeholders. Uses
 `format.utc_offset_minutes`.
 
 | Placeholder | Returns | Example (at 2026-12-22 18:00:00, offset +00:00) |

@@ -7,7 +7,7 @@ config, a `/papi` command tree and a text API.
 
 It is optional everywhere: no plugin needs it, and it needs no other plugin.
 
-**Version 1.0.2**, built against Soulshale `0.1.0-beta.40` for Minecraft `26.4.1`. The plugin
+**Version 1.0.3**, built against Soulshale `0.1.0-beta.40` for Minecraft `26.4.1`. The plugin
 needs plugin API `1.0` and Soulshale beta.39 or newer (the version, MOTD, name, handshake host and tick window
 placeholders read what beta.38 added to the plugin API, the memory and CPU placeholders what beta.39 added). Tested live on beta.40.
 

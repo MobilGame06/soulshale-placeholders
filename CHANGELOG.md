@@ -4,13 +4,20 @@ All notable changes to this project are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [1.0.2] - unreleased
+## [1.0.3] - unreleased
 
 Needs Soulshale beta.39 or newer; built against beta.40 (SDK tag `v0.1.0-beta.40+mc26.4.1`).
 
 ### Added
 
 - Memory and CPU use of the server process from the host's `server::resources()` (read once per snapshot refresh): `%server_memory_used%`, `%server_memory_limit%` (bytes), `%server_memory_used_formatted%`, `%server_memory_limit_formatted%` (binary units, for example `1.50 GiB`), `%server_memory_percent%`, `%server_cpu_used%`, `%server_cpu_max%` (cores) and `%server_cpu_percent%`. A reading the platform does not report, a missing or zero memory limit and a zero core count leave the placeholder unresolved. The average and maximum MSPT already exist as `%server_mspt%` and `%server_mspt_mean%` / `%server_mspt_max%`.
+
+## [1.0.2] - 2026-12-24
+
+Needs Soulshale beta.38 or newer; built against beta.38 (SDK tag `v0.1.0-beta.38+mc26.4.1`).
+
+### Added
+
 - Tick windows from the host's `tick_window` (read once per snapshot refresh): `%server_tps_1m%` and `%server_tps_5m%` (last 1200 and 6000 ticks) and `%server_mspt_mean%`, `%server_mspt_median%`, `%server_mspt_p95%`, `%server_mspt_min%`, `%server_mspt_max%` (the minute by default; add `_1m` or `_5m`). Coloured variants with `_colored` use the thresholds of `%server_tps_colored%` and `%server_mspt_colored%`. A window is unresolved until that many ticks ran, when the read fails, or for a broken figure.
 - `%player_listname%` (alias `%player_list_name%`) and `%player_listname_plain%`: the tab list name from `Player::list_name`.
 - `%player_handshake_host%`: the host the client typed, from the login event (`LoginEvent::handshake_host`), kept until the player leaves.
